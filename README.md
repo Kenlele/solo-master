@@ -7,6 +7,7 @@ Dual-Pane Academic Paper Reader & Real-Time Contextual Translator
 [![React](https://img.shields.io/badge/React-19-blue?style=flat-square&logo=react)](https://react.dev/)
 [![TailwindCSS](https://img.shields.io/badge/Tailwind-v4-38bdf8?style=flat-square&logo=tailwindcss)](https://tailwindcss.com/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0-3178c6?style=flat-square&logo=typescript)](https://www.typescriptlang.org/)
+[![CI](https://github.com/Kenlele/solo-master/actions/workflows/ci.yml/badge.svg)](https://github.com/Kenlele/solo-master/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/License-MIT-black?style=flat-square)](./LICENSE)
 
 Solo-Master 是一款專為研究員與工程師打造的雙欄滿版學術 PDF 閱讀器。左欄採用向量畫布即時渲染論文原文，右欄即時串流輸出繁體中文翻譯與結構化核心重點；整合光學透光手繪註解系統、本地專案檔案暫存同步機制，以及本地 AI Agent CLI 呼叫橋接。
@@ -76,6 +77,15 @@ npm install
 
 ```bash
 npm run dev
+```
+
+### 測試與品質檢查 (Testing & Quality Checks)
+
+```bash
+npm run typecheck   # TypeScript 型別檢查
+npm run lint        # ESLint 程式碼規範檢查
+npm test            # Vitest 單元測試
+npm run build       # Next.js 正式環境建置檢查
 ```
 
 ---

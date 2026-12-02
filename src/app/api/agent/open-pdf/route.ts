@@ -125,7 +125,8 @@ export async function POST(req: NextRequest) {
   try {
     ensureStorageDir();
     const body = await req.json();
-    let { filePath, fileName, base64Data, agent, agentName } = body;
+    const { filePath, agent, agentName } = body;
+    let { fileName, base64Data } = body;
 
     const rawHeaderAgent = req.headers.get('x-agent-name');
     let decodedHeaderAgent = '';
@@ -211,9 +212,10 @@ export async function POST(req: NextRequest) {
         filePath: currentActiveDocument.filePath,
       },
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Failed to open PDF';
     return NextResponse.json(
-      { error: err?.message || 'Failed to open PDF' },
+      { error: message },
       { status: 500 }
     );
   }

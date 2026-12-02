@@ -179,9 +179,9 @@ export function usePDFViewer() {
         setTotalPages(doc.numPages);
         setIsLoading(false);
         return doc;
-      } catch (err: any) {
+      } catch (err: unknown) {
         console.error('Failed to load PDF:', err);
-        const errMsg = err?.message || '無法解析該 PDF 檔案，請確認檔案格式是否正確。';
+        const errMsg = err instanceof Error ? err.message : '無法解析該 PDF 檔案，請確認檔案格式是否正確。';
         setError(errMsg);
         setIsLoading(false);
         throw err;
@@ -200,14 +200,14 @@ export function usePDFViewer() {
       try {
         const page: PDFPageProxy = await activePdfDoc.getPage(pageNumber);
         const textContent = await page.getTextContent();
-        const items = textContent.items as any[];
+        const items = textContent.items as Array<{ str?: string; transform?: number[] }>;
         if (!items || items.length === 0) return '';
 
         let pageText = '';
         let lastY: number | null = null;
 
         for (const item of items) {
-          if (!('str' in item)) continue;
+          if (typeof item.str !== 'string') continue;
           const currentY = item.transform ? item.transform[5] : null;
 
           if (lastY !== null && currentY !== null && Math.abs(currentY - lastY) > 8) {
@@ -275,11 +275,12 @@ export function usePDFViewer() {
 
         await renderTask.promise;
         renderTasksRef.current.delete(pageNumber);
-      } catch (err: any) {
-        if (err?.name === 'RenderingCancelledException') {
+      } catch (err: unknown) {
+        if (err instanceof Error && err.name === 'RenderingCancelledException') {
           return;
         }
-        console.warn(`Render page ${pageNumber} notice:`, err?.message || err);
+        const message = err instanceof Error ? err.message : String(err);
+        console.warn(`Render page ${pageNumber} notice:`, message);
       }
     },
     []

@@ -103,13 +103,14 @@ export function useAgentStream() {
         }
 
         useReaderStore.getState().setTranslation(pageNumber, { status: 'completed' });
-      } catch (err: any) {
-        if (err?.name === 'AbortError') return;
+      } catch (err: unknown) {
+        if (err instanceof Error && err.name === 'AbortError') return;
 
         console.error('Translation error:', err);
+        const message = err instanceof Error ? err.message : '翻譯服務連線失敗，請點擊重試。';
         useReaderStore.getState().setTranslation(pageNumber, {
           status: 'error',
-          error: err?.message || '翻譯服務連線失敗，請點擊重試。',
+          error: message,
         });
       } finally {
         setIsStreaming(false);
@@ -199,10 +200,11 @@ export function useAgentStream() {
         }
 
         onComplete();
-      } catch (err: any) {
-        if (err?.name === 'AbortError') return;
+      } catch (err: unknown) {
+        if (err instanceof Error && err.name === 'AbortError') return;
         console.error('Custom translation error:', err);
-        onError(err?.message || '翻譯失敗，請點擊重試。');
+        const message = err instanceof Error ? err.message : '翻譯失敗，請點擊重試。';
+        onError(message);
       } finally {
         setIsStreaming(false);
       }

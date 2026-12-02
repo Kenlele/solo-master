@@ -98,9 +98,10 @@ export function LeftSidebar() {
       } else {
         alert(`未能在本地暫存區或磁碟中找到「${item.name}」，請將該 PDF 重新拖入視窗中開啟。`);
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Failed to reload history paper:', err);
-      alert(`載入「${item.name}」失敗: ${err?.message || err}`);
+      const message = err instanceof Error ? err.message : String(err);
+      alert(`載入「${item.name}」失敗: ${message}`);
     } finally {
       setLoadingDocId(null);
     }

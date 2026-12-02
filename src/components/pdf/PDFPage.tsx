@@ -158,7 +158,7 @@ export function PDFPage({
             annoCanvas.style.height = baseCanvas.style.height;
           }
         }
-      } catch (err: any) {
+      } catch {
         if (!isCancelled) {
           setIsRendering(false);
         }

@@ -104,9 +104,10 @@ export async function GET(req: NextRequest) {
         'X-File-Size': fileBuffer.byteLength.toString(),
       },
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Failed to read file from local storage';
     return NextResponse.json(
-      { error: err?.message || 'Failed to read file from local storage' },
+      { error: message },
       { status: 500 }
     );
   }
@@ -178,9 +179,10 @@ export async function POST(req: NextRequest) {
       storagePath: targetFilePath,
       url: `/api/agent/file?id=${encodeURIComponent(fileId)}`,
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Failed to save file to storage';
     return NextResponse.json(
-      { error: err?.message || 'Failed to save file to storage' },
+      { error: message },
       { status: 500 }
     );
   }
@@ -227,9 +229,10 @@ export async function DELETE(req: NextRequest) {
       success: true,
       message: deleted ? '已從本地暫存資料夾刪除該論文' : '暫存檔案已不存在',
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
+    const message = err instanceof Error ? err.message : 'Failed to delete file from storage';
     return NextResponse.json(
-      { error: err?.message || 'Failed to delete file from storage' },
+      { error: message },
       { status: 500 }
     );
   }

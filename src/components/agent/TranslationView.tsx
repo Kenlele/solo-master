@@ -74,7 +74,7 @@ export function TranslationView() {
   const handleSaveSettings = () => {
     setTranslationSettings({
       systemPrompt: tempPrompt,
-      provider: tempProvider as any,
+      provider: tempProvider,
       apiEndpoint: tempEndpoint,
       modelName: tempModel,
       apiKey: tempApiKey,

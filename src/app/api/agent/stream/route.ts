@@ -31,7 +31,7 @@ function preprocessAcademicText(rawText: string): string {
  * Apply academic glossary refinement to translated Chinese text
  */
 function refineAcademicTerminology(chineseText: string): string {
-  let refined = chineseText
+  const refined = chineseText
     .replace(/殘留連接/g, '殘差連接 (Residual Connection)')
     .replace(/殘差網絡/g, '殘差網路 (ResNet)')
     .replace(/層歸一化/g, '層正規化 (Layer Normalization)')
@@ -137,7 +137,7 @@ async function translateBlock(text: string): Promise<string> {
       const data = await res.json();
       if (Array.isArray(data) && Array.isArray(data[0])) {
         const translated = data[0]
-          .map((item: any) => (Array.isArray(item) ? item[0] : ''))
+          .map((item: unknown) => (Array.isArray(item) && typeof item[0] === 'string' ? item[0] : ''))
           .filter(Boolean)
           .join('');
         if (translated && translated.trim().length > 0) {
@@ -374,10 +374,11 @@ export async function POST(req: NextRequest) {
         'Connection': 'keep-alive',
       },
     });
-  } catch (err: any) {
+  } catch (err: unknown) {
     console.error('Translation route error:', err);
+    const message = err instanceof Error ? err.message : 'Translation failed';
     return new Response(
-      JSON.stringify({ error: err?.message || 'Translation failed' }),
+      JSON.stringify({ error: message }),
       { status: 500, headers: { 'Content-Type': 'application/json' } }
     );
   }
