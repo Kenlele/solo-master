@@ -1,31 +1,9 @@
 import { NextRequest } from 'next/server';
+import { preprocessAcademicText } from '@/lib/translation/preprocess';
+import { AgentCliError, isAgentCliId, translateWithAgentCli } from '@/lib/translation/agentCli';
+import { iteratorToSse } from '@/lib/translation/sse';
 
 export const runtime = 'nodejs';
-
-/**
- * 1. Pre-process academic raw text from PDF
- * Removes line-wrap hyphens, fixes ligatures, normalizes whitespaces
- */
-function preprocessAcademicText(rawText: string): string {
-  if (!rawText) return '';
-
-  return rawText
-    // Fix hyphenated line-break words: "trans-\n duction" -> "transduction"
-    .replace(/([a-zA-Z]+)-\s*\n\s*([a-zA-Z]+)/g, '$1$2')
-    // Fix common PDF ligatures
-    .replace(/\uFB00/g, 'ff')
-    .replace(/\uFB01/g, 'fi')
-    .replace(/\uFB02/g, 'fl')
-    .replace(/\uFB03/g, 'ffi')
-    .replace(/\uFB04/g, 'ffl')
-    // Remove isolated arXiv or journal watermark lines
-    .replace(/^arXiv:\d+\.\d+v\d+\s+\[.*?\]\s+\d+\s+\w+\s+\d+$/gim, '')
-    // Split combined "Abstract\n" or "Introduction\n" into separate lines
-    .replace(/^(Abstract|Introduction|Related Work|Background|Methodology|Experiments|Results|Conclusion)\s*\n/gim, '$1\n\n')
-    // Join wrapped single-line breaks inside sentences
-    .replace(/([^\n\.\:\!\?])\n([a-z0-9\(\[\$])/gi, '$1 $2')
-    .trim();
-}
 
 /**
  * Apply academic glossary refinement to translated Chinese text
@@ -340,6 +318,40 @@ export async function POST(req: NextRequest) {
         }
       } catch (err) {
         console.warn('[Custom LLM] Request fallback:', err);
+      }
+    }
+
+    // 2b. User's own local agent CLI (agy / claude). No silent fallback: if the
+    // agent fails, the user must see why instead of getting Google output.
+    if (provider === 'agent') {
+      const cli = settings?.agentCli;
+      if (!isAgentCliId(cli)) {
+        return Response.json({ error: '請先在設定中選擇要使用的 Agent CLI。', code: 'unsupported' }, { status: 400 });
+      }
+
+      const source = translateWithAgentCli({
+        cli,
+        text: preprocessAcademicText(text) || text,
+        pageNumber,
+        isCustom,
+        systemPrompt: effectivePrompt,
+        signal: req.signal,
+      });
+
+      try {
+        // Pull the first chunk now so startup/auth failures become a proper HTTP error.
+        const first = await source.next();
+        return new Response(iteratorToSse(source, first), {
+          headers: {
+            'Content-Type': 'text/event-stream',
+            'Cache-Control': 'no-cache',
+            'Connection': 'keep-alive',
+          },
+        });
+      } catch (err) {
+        const code = err instanceof AgentCliError ? err.code : 'failed';
+        const message = err instanceof Error ? err.message : 'Agent CLI translation failed';
+        return Response.json({ error: message, code }, { status: code === 'unsupported' ? 400 : 502 });
       }
     }
 

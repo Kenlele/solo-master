@@ -60,7 +60,9 @@ export function useAgentStream() {
         });
 
         if (!response.ok) {
-          throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+          // Surface the server's explanation (e.g. "agy 尚未登入") instead of a bare status.
+          const detail = await response.json().then((j) => (typeof j?.error === 'string' ? j.error : null)).catch(() => null);
+          throw new Error(detail ?? `HTTP ${response.status}: ${response.statusText}`);
         }
 
         if (!response.body) {
@@ -71,6 +73,7 @@ export function useAgentStream() {
         const decoder = new TextDecoder('utf-8');
         let done = false;
         let buffer = '';
+        let streamError: string | null = null;
 
         while (!done) {
           const { value, done: readerDone } = await reader.read();
@@ -90,6 +93,7 @@ export function useAgentStream() {
                 const jsonStr = trimmed.slice(6);
                 try {
                   const parsed = JSON.parse(jsonStr);
+                  if (parsed.error) streamError = String(parsed.error);
                   const contentChunk = parsed.choices?.[0]?.delta?.content || '';
                   if (contentChunk) {
                     appendTranslationStream(pageNumber, contentChunk);
@@ -101,6 +105,8 @@ export function useAgentStream() {
             }
           }
         }
+
+        if (streamError) throw new Error(streamError);
 
         useReaderStore.getState().setTranslation(pageNumber, { status: 'completed' });
       } catch (err: unknown) {

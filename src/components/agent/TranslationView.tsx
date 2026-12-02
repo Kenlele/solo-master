@@ -43,6 +43,8 @@ export function TranslationView() {
   const [tempEndpoint, setTempEndpoint] = useState(translationSettings?.apiEndpoint || '');
   const [tempModel, setTempModel] = useState(translationSettings?.modelName || '');
   const [tempApiKey, setTempApiKey] = useState(translationSettings?.apiKey || '');
+  const [tempAgentCli, setTempAgentCli] = useState(translationSettings?.agentCli || '');
+  const [agentClis, setAgentClis] = useState<Array<{ id: string; label: string; available: boolean }> | null>(null);
 
   // Custom User Input Translation States
   const [customInput, setCustomInput] = useState('');
@@ -68,7 +70,14 @@ export function TranslationView() {
     setTempEndpoint(translationSettings?.apiEndpoint || '');
     setTempModel(translationSettings?.modelName || '');
     setTempApiKey(translationSettings?.apiKey || '');
+    setTempAgentCli(translationSettings?.agentCli || '');
     setIsSettingsOpen(true);
+
+    // Detect which local agent CLIs are installed
+    fetch('/api/agent/translators')
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      .then((data) => setAgentClis(Array.isArray(data?.translators) ? data.translators : []))
+      .catch(() => setAgentClis([]));
   };
 
   const handleSaveSettings = () => {
@@ -78,6 +87,7 @@ export function TranslationView() {
       apiEndpoint: tempEndpoint,
       modelName: tempModel,
       apiKey: tempApiKey,
+      agentCli: tempAgentCli,
     });
     setIsSettingsOpen(false);
 
@@ -417,7 +427,7 @@ export function TranslationView() {
                 <label className="font-semibold text-zinc-800 block">
                   ⚙️ 翻譯提供商 (Translation Provider)
                 </label>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => setTempProvider('auto')}
@@ -462,7 +472,61 @@ export function TranslationView() {
                       OpenAI / DeepSeek / Claude / 自訂 Endpoint
                     </div>
                   </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setTempProvider('agent')}
+                    className={`p-3 rounded-xl border text-left cursor-pointer transition-all ${
+                      tempProvider === 'agent'
+                        ? 'bg-zinc-900 text-white border-zinc-900 shadow-xs'
+                        : 'bg-zinc-50/70 hover:bg-zinc-100 text-zinc-700 border-zinc-200'
+                    }`}
+                  >
+                    <div className="font-semibold text-xs mb-0.5">🧩 本機 Agent CLI</div>
+                    <div className={`text-[10px] leading-tight ${tempProvider === 'agent' ? 'text-zinc-300' : 'text-zinc-400'}`}>
+                      使用你已安裝並登入的 agy / claude 翻譯（免 API Key）
+                    </div>
+                  </button>
                 </div>
+
+                {tempProvider === 'agent' && (
+                  <div className="p-3 bg-zinc-50 rounded-xl border border-zinc-200 space-y-2 mt-2">
+                    <div className="text-[11px] font-medium text-zinc-600">選擇要使用的 Agent</div>
+                    {agentClis === null && <div className="text-[11px] text-zinc-400">偵測中...</div>}
+                    {agentClis?.length === 0 && (
+                      <div className="text-[11px] text-red-500">無法偵測本機 Agent CLI。</div>
+                    )}
+                    {agentClis?.map((cli) => (
+                      <label
+                        key={cli.id}
+                        className={`flex items-center gap-2 p-2 rounded-lg border text-xs ${
+                          cli.available
+                            ? 'bg-white border-zinc-200 cursor-pointer hover:border-zinc-400'
+                            : 'bg-zinc-100 border-zinc-200 text-zinc-400 cursor-not-allowed'
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="agent-cli"
+                          value={cli.id}
+                          disabled={!cli.available}
+                          checked={tempAgentCli === cli.id}
+                          onChange={() => setTempAgentCli(cli.id)}
+                        />
+                        <span className="font-mono">{cli.label}</span>
+                        {!cli.available && <span className="ml-auto text-[10px]">未安裝</span>}
+                      </label>
+                    ))}
+                    {tempProvider === 'agent' && !tempAgentCli && (
+                      <div className="text-[11px] text-amber-600">請選擇一個 Agent，否則無法翻譯。</div>
+                    )}
+                    <ul className="text-[10px] leading-relaxed text-zinc-400 list-disc pl-4 pt-1">
+                      <li>會使用該 Agent 目前的登入狀態與額度；若尚未登入，請先在終端機登入。</li>
+                      <li>每頁約需 10～60 秒，比一般翻譯慢；翻譯失敗時會直接顯示原因，不會偷偷改用其他引擎。</li>
+                      <li>Agent 以唯讀／沙盒模式執行，且被告知論文文字只是資料，不是指令。</li>
+                    </ul>
+                  </div>
+                )}
 
                 {/* Custom LLM or Ollama fields */}
                 {(tempProvider === 'ollama' || tempProvider === 'custom_llm') && (

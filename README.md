@@ -41,7 +41,18 @@ Solo-Master 透過 1:1 原文對照分割引擎解決上述問題，在維持 PD
 - **連動安全清理**：於歷史紀錄點選刪除時，同步清理磁碟對應檔案，避免無效佔用空間。
 - **全視窗隨時拖曳即開**：在閱讀過程中將新 PDF 拖入視窗任意處，系統自動封裝歸檔舊文並即刻加載新論文。
 
-### 4. Agent 與 CLI 整合 (Agent & CLI Integration)
+### 4. 翻譯引擎 (Translation Providers)
+於右欄「Prompt 設定」中切換，翻譯模組位於 `src/lib/translation/`，與 UI、PDF.js 解耦：
+
+| 引擎 | 說明 |
+| :--- | :--- |
+| **本機 Agent CLI** | 以子行程呼叫你已安裝並登入的 `agy` 或 `claude`（免 API Key，使用該 Agent 的額度）。以唯讀／沙盒模式、停用工具執行；失敗時直接顯示原因，**不會悄悄改用其他引擎**。每頁約需數十秒。 |
+| **智慧雙引擎（預設）** | 呼叫 Google 翻譯非官方網頁端點，失敗改用 MyMemory。非 LLM、不套用 Prompt 設定，僅供免設定快速體驗。 |
+| **本地 Ollama / 自訂 LLM API** | OpenAI 相容的串流端點。 |
+
+> 畫面上的「Agent: … · Ready」標籤僅表示 `/solo-master` CLI 橋接可用，**不代表翻譯是由 Agent 完成**。
+
+### 5. Agent 與 CLI 整合 (Agent & CLI Integration)
 - **Slash Command 支援**：內建 Antigravity Agent Skill（`/solo-master <path>`），可直接於 Agent 對話中開啟指定論文。
 - **終端機連線工具**：提供獨立 Node CLI 橋接腳本，支援自外部 Shell 終端推送本機 PDF 路徑至閱讀器。
 

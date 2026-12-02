@@ -48,7 +48,9 @@ export interface TranslationItem {
 
 export interface TranslationSettings {
   systemPrompt: string;
-  provider: 'auto' | 'custom_llm' | 'openai' | 'gemini' | 'deepseek' | 'anthropic' | 'ollama';
+  provider: 'auto' | 'custom_llm' | 'openai' | 'gemini' | 'deepseek' | 'anthropic' | 'ollama' | 'agent';
+  /** Which local agent CLI to drive when provider === 'agent'. */
+  agentCli?: string;
   apiKey?: string;
   apiEndpoint?: string;
   modelName?: string;
