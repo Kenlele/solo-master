@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef } from 'react';
+import React, { useRef } from 'react';
 import { Upload } from 'lucide-react';
 import { usePDFViewer } from '@/hooks/usePDFViewer';
 
@@ -9,39 +9,12 @@ interface DropZoneProps {
 }
 
 export function DropZone({ onFileSelect }: DropZoneProps) {
-  const [isDragOver, setIsDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { loadPdf, isLoading } = usePDFViewer();
 
-  const handleDragOver = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragOver(true);
-  };
-
-  const handleDragLeave = (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragOver(false);
-  };
-
-  const handleDrop = async (e: React.DragEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    setIsDragOver(false);
-
-    const files = e.dataTransfer.files;
-    if (files && files.length > 0) {
-      const file = files[0];
-      if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
-        if (onFileSelect) {
-          onFileSelect(file);
-        } else {
-          await loadPdf(file);
-        }
-      }
-    }
-  };
+  // NOTE: Drag-and-drop is handled globally by the window listeners in SplitView.
+  // Do NOT stop propagation of drag events here: swallowing `dragleave`/`drop`
+  // leaves SplitView's full-screen "drop to open" overlay stuck on screen.
 
   const handleFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
@@ -57,15 +30,8 @@ export function DropZone({ onFileSelect }: DropZoneProps) {
 
   return (
     <div
-      onDragOver={handleDragOver}
-      onDragLeave={handleDragLeave}
-      onDrop={handleDrop}
       onClick={() => fileInputRef.current?.click()}
-      className={`h-full w-full flex flex-col items-center justify-center p-8 cursor-pointer transition-all duration-150 ${
-        isDragOver
-          ? 'bg-zinc-100/80'
-          : 'bg-[#fafafa] hover:bg-zinc-100/50'
-      }`}
+      className="h-full w-full flex flex-col items-center justify-center p-8 cursor-pointer transition-all duration-150 bg-[#fafafa] hover:bg-zinc-100/50"
     >
       <input
         type="file"
