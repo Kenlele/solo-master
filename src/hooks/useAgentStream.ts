@@ -2,6 +2,7 @@
 
 import { useState, useCallback, useRef } from 'react';
 import { useReaderStore } from '@/store/useReaderStore';
+import { saveTranslationsToStorage } from '@/lib/pdfCache';
 
 async function consumeTranslationSSE(
   response: Response,
@@ -61,6 +62,7 @@ async function consumeTranslationSSE(
 export function useAgentStream() {
   const [isStreaming, setIsStreaming] = useState(false);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const activeTargetPageRef = useRef<number | null>(null);
 
   /**
    * Translate specific page text via Local Agent Stream
@@ -91,7 +93,9 @@ export function useAgentStream() {
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
       }
-      abortControllerRef.current = new AbortController();
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+      activeTargetPageRef.current = pageNumber;
 
       setIsStreaming(true);
       setTranslation(pageNumber, {
@@ -112,7 +116,7 @@ export function useAgentStream() {
             systemPrompt: translationSettings?.systemPrompt,
             settings: translationSettings,
           }),
-          signal: abortControllerRef.current.signal,
+          signal: controller.signal,
         });
 
         await consumeTranslationSSE(response, (chunk) => {
@@ -120,8 +124,17 @@ export function useAgentStream() {
         });
 
         useReaderStore.getState().setTranslation(pageNumber, { status: 'completed' });
+        const currentState = useReaderStore.getState();
+        if (currentState.file?.id) {
+          saveTranslationsToStorage(currentState.file.id, currentState.translationsCache);
+        }
       } catch (err: unknown) {
-        if (err instanceof Error && err.name === 'AbortError') return;
+        if (err instanceof Error && err.name === 'AbortError') {
+          if (activeTargetPageRef.current !== pageNumber) {
+            useReaderStore.getState().setTranslation(pageNumber, { status: 'idle' });
+          }
+          return;
+        }
 
         console.error('Translation error:', err);
         const message = err instanceof Error ? err.message : '翻譯服務連線失敗，請點擊重試。';
@@ -130,7 +143,9 @@ export function useAgentStream() {
           error: message,
         });
       } finally {
-        setIsStreaming(false);
+        if (abortControllerRef.current === controller) {
+          setIsStreaming(false);
+        }
       }
     },
     []
@@ -152,7 +167,9 @@ export function useAgentStream() {
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
       }
-      abortControllerRef.current = new AbortController();
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+      activeTargetPageRef.current = 0;
 
       setIsStreaming(true);
       onStart();
@@ -170,7 +187,7 @@ export function useAgentStream() {
             systemPrompt: translationSettings?.systemPrompt,
             settings: translationSettings,
           }),
-          signal: abortControllerRef.current.signal,
+          signal: controller.signal,
         });
 
         await consumeTranslationSSE(response, onChunk);
@@ -181,7 +198,9 @@ export function useAgentStream() {
         const message = err instanceof Error ? err.message : '翻譯失敗，請點擊重試。';
         onError(message);
       } finally {
-        setIsStreaming(false);
+        if (abortControllerRef.current === controller) {
+          setIsStreaming(false);
+        }
       }
     },
     []

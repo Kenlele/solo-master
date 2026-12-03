@@ -3,7 +3,7 @@
 import { useState, useCallback, useRef, useEffect } from 'react';
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist';
 import { useReaderStore } from '@/store/useReaderStore';
-import { savePdfToStorage } from '@/lib/pdfCache';
+import { getTranslationsFromStorage, savePdfToStorage } from '@/lib/pdfCache';
 import { extractStructuredTextFromPdfItems, type PdfTextItemLike } from '@/lib/pdfLayout';
 
 let pdfjsLibPromise: Promise<typeof import('pdfjs-dist')> | null = null;
@@ -69,7 +69,6 @@ export function usePDFViewer() {
 
       try {
         const pdfjs = await getPdfjsLib();
-        let arrayBuffer: ArrayBuffer | undefined;
         let fileName = customName || 'paper.pdf';
         let fileSize = 0;
         let docId = customDocId || '';
@@ -83,16 +82,12 @@ export function usePDFViewer() {
           docId = customDocId || `doc-${source.name}-${source.size}`;
           
           const rawBuffer = await source.arrayBuffer();
-          // Clone buffers safely: one for PDF.js worker (may be detached) and one for storage
-          const bufferForPdf = rawBuffer.slice(0);
+          // Keep one dedicated copy for IndexedDB; pass rawBuffer directly to PDF.js worker
           const bufferForStorage = rawBuffer.slice(0);
-          arrayBuffer = bufferForStorage;
-
-          // Save to IndexedDB immediately before worker detachment
           savePdfToStorage(docId, bufferForStorage);
 
           loadingTask = pdfjs.getDocument({
-            data: new Uint8Array(bufferForPdf),
+            data: new Uint8Array(rawBuffer),
             cMapUrl: `https://unpkg.com/pdfjs-dist@${pdfjs.version}/cmaps/`,
             cMapPacked: true,
           });
@@ -124,14 +119,11 @@ export function usePDFViewer() {
           fileSize = source.byteLength;
           docId = customDocId || `doc-${fileName}-${fileSize}`;
 
-          const bufferForPdf = source.slice(0);
           const bufferForStorage = source.slice(0);
-          arrayBuffer = bufferForStorage;
-
           savePdfToStorage(docId, bufferForStorage);
 
           loadingTask = pdfjs.getDocument({
-            data: new Uint8Array(bufferForPdf),
+            data: new Uint8Array(source),
             cMapUrl: `https://unpkg.com/pdfjs-dist@${pdfjs.version}/cmaps/`,
             cMapPacked: true,
           });
@@ -182,12 +174,21 @@ export function usePDFViewer() {
           size: fileSize,
           totalPages: doc.numPages,
           filePath: resolvedFilePath,
-          arrayBuffer,
           url: typeof source === 'string' ? source : undefined,
           loadedAt: Date.now(),
         });
 
         setTotalPages(doc.numPages);
+
+        // Restore cached page translations from IndexedDB if available
+        getTranslationsFromStorage(docId)
+          .then((cached) => {
+            if (cached && useReaderStore.getState().file?.id === docId) {
+              useReaderStore.getState().hydrateTranslations(cached);
+            }
+          })
+          .catch(() => {});
+
         setIsLoading(false);
         return doc;
       } catch (err: unknown) {
@@ -202,20 +203,37 @@ export function usePDFViewer() {
   );
 
   /**
-   * Extract text from a specific page
+   * Extract text from a specific page (and prefetch next page text in background)
    */
   const extractPageText = useCallback(
     async (pageNumber: number): Promise<string> => {
-      if (!activePdfDoc) return '';
+      const doc = activePdfDoc;
+      if (!doc) return '';
 
-      try {
-        const page: PDFPageProxy = await activePdfDoc.getPage(pageNumber);
+      const extractSinglePage = async (targetPage: number): Promise<string> => {
+        const existing = useReaderStore.getState().extractedPages[targetPage];
+        if (existing) return existing;
+
+        const page: PDFPageProxy = await doc.getPage(targetPage);
         const textContent = await page.getTextContent();
         const items = textContent.items as PdfTextItemLike[];
         if (!items || items.length === 0) return '';
 
         const cleanText = extractStructuredTextFromPdfItems(items);
-        setExtractedPageText(pageNumber, cleanText);
+        setExtractedPageText(targetPage, cleanText);
+        return cleanText;
+      };
+
+      try {
+        const cleanText = await extractSinglePage(pageNumber);
+        const nextPage = pageNumber + 1;
+        if (
+          activePdfDoc === doc &&
+          nextPage <= doc.numPages &&
+          !useReaderStore.getState().extractedPages[nextPage]
+        ) {
+          void extractSinglePage(nextPage).catch(() => {});
+        }
         return cleanText;
       } catch {
         return '';

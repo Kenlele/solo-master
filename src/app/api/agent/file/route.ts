@@ -14,19 +14,19 @@ export const runtime = 'nodejs';
 // Local storage folder in current working directory
 const STORAGE_DIR = path.join(process.cwd(), 'storage', 'papers');
 
-function ensureStorageDir() {
-  if (!fs.existsSync(STORAGE_DIR)) {
-    fs.mkdirSync(STORAGE_DIR, { recursive: true });
+async function ensureStorageDir() {
+  if (!fs.existsSync(/* turbopackIgnore: true */ STORAGE_DIR)) {
+    await fs.promises.mkdir(/* turbopackIgnore: true */ STORAGE_DIR, { recursive: true });
   }
 }
 
-function resolveSafeStoragePdf(candidate: string): string | null {
+async function resolveSafeStoragePdf(candidate: string): Promise<string | null> {
   const resolved = path.resolve(candidate);
   if (!isPathInsideDir(resolved, STORAGE_DIR)) return null;
   if (!isPdfExtension(resolved)) return null;
-  if (!fs.existsSync(resolved)) return null;
   try {
-    if (!fs.statSync(resolved).isFile()) return null;
+    const stat = await fs.promises.stat(/* turbopackIgnore: true */ resolved);
+    if (!stat.isFile()) return null;
   } catch {
     return null;
   }
@@ -38,7 +38,7 @@ function resolveSafeStoragePdf(candidate: string): string | null {
  */
 export async function GET(req: NextRequest) {
   try {
-    ensureStorageDir();
+    await ensureStorageDir();
     const { searchParams } = new URL(req.url);
     const fileId = searchParams.get('id');
     const filePath = searchParams.get('path');
@@ -54,7 +54,7 @@ export async function GET(req: NextRequest) {
         path.join(STORAGE_DIR, sanitizedId),
       ];
       for (const candidate of candidates) {
-        targetPath = resolveSafeStoragePdf(candidate);
+        targetPath = await resolveSafeStoragePdf(candidate);
         if (targetPath) break;
       }
     }
@@ -64,13 +64,13 @@ export async function GET(req: NextRequest) {
       const resolved = path.isAbsolute(filePath)
         ? filePath
         : path.resolve(STORAGE_DIR, filePath);
-      targetPath = resolveSafeStoragePdf(resolved);
+      targetPath = await resolveSafeStoragePdf(resolved);
     }
 
     // 3. Check storage/papers/ by sanitized fileName
     if (!targetPath && fileNameParam) {
       const sanitizedName = sanitizeFileId(fileNameParam);
-      targetPath = resolveSafeStoragePdf(path.join(STORAGE_DIR, sanitizedName));
+      targetPath = await resolveSafeStoragePdf(path.join(STORAGE_DIR, sanitizedName));
     }
 
     if (!targetPath) {
@@ -80,10 +80,10 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    const fileBuffer = fs.readFileSync(targetPath);
+    const fileBuffer = await fs.promises.readFile(/* turbopackIgnore: true */ targetPath);
     const fileName = path.basename(targetPath);
 
-    return new Response(fileBuffer, {
+    return new Response(new Uint8Array(fileBuffer), {
       headers: {
         'Content-Type': 'application/pdf',
         'Content-Disposition': `inline; filename="${encodeURIComponent(fileName)}"`,
@@ -106,7 +106,7 @@ export async function GET(req: NextRequest) {
  */
 export async function POST(req: NextRequest) {
   try {
-    ensureStorageDir();
+    await ensureStorageDir();
     const contentType = req.headers.get('content-type') || '';
 
     let fileId = '';
@@ -173,7 +173,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Write file to local project storage
-    fs.writeFileSync(targetFilePath, fileBuffer);
+    await fs.promises.writeFile(/* turbopackIgnore: true */ targetFilePath, fileBuffer);
 
     return NextResponse.json({
       success: true,
@@ -198,7 +198,7 @@ export async function POST(req: NextRequest) {
  */
 export async function DELETE(req: NextRequest) {
   try {
-    ensureStorageDir();
+    await ensureStorageDir();
     const { searchParams } = new URL(req.url);
     const fileId = searchParams.get('id');
     const filePath = searchParams.get('path');
@@ -213,9 +213,9 @@ export async function DELETE(req: NextRequest) {
       ];
 
       for (const candidate of candidates) {
-        const safePath = resolveSafeStoragePdf(candidate);
+        const safePath = await resolveSafeStoragePdf(candidate);
         if (safePath) {
-          fs.unlinkSync(safePath);
+          await fs.promises.unlink(/* turbopackIgnore: true */ safePath);
           deleted = true;
         }
       }
@@ -224,9 +224,9 @@ export async function DELETE(req: NextRequest) {
     if (filePath) {
       // Only delete if it strictly resides inside STORAGE_DIR and is a PDF file
       const normalizedTarget = path.resolve(filePath);
-      const safePath = resolveSafeStoragePdf(normalizedTarget);
+      const safePath = await resolveSafeStoragePdf(normalizedTarget);
       if (safePath) {
-        fs.unlinkSync(safePath);
+        await fs.promises.unlink(/* turbopackIgnore: true */ safePath);
         deleted = true;
       }
     }

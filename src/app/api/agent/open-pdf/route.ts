@@ -13,9 +13,9 @@ export const runtime = 'nodejs';
 
 const STORAGE_DIR = path.join(process.cwd(), 'storage', 'papers');
 
-function ensureStorageDir() {
-  if (!fs.existsSync(STORAGE_DIR)) {
-    fs.mkdirSync(STORAGE_DIR, { recursive: true });
+async function ensureStorageDir() {
+  if (!fs.existsSync(/* turbopackIgnore: true */ STORAGE_DIR)) {
+    await fs.promises.mkdir(/* turbopackIgnore: true */ STORAGE_DIR, { recursive: true });
   }
 }
 
@@ -48,7 +48,7 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    ensureStorageDir();
+    await ensureStorageDir();
     const body = await req.json();
     const { filePath, agent, agentName, base64Data } = body;
     let { fileName } = body;
@@ -120,7 +120,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: '無效的檔案識別碼' }, { status: 400 });
     }
 
-    fs.writeFileSync(targetStoragePath, fileBuffer);
+    await fs.promises.writeFile(/* turbopackIgnore: true */ targetStoragePath, fileBuffer);
 
     currentActiveDocument = {
       id: docId,

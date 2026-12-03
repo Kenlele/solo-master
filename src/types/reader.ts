@@ -81,6 +81,7 @@ export interface ReaderState {
   extractedPages: Record<number, string>;
   translationsCache: Record<number, TranslationItem>;
   isStreaming: boolean;
+  pendingCustomText: string | null;
   translationSettings: TranslationSettings;
   
   // Actions
@@ -91,6 +92,7 @@ export interface ReaderState {
   setRotation: (rotation: number | ((prev: number) => number)) => void;
   setSplitRatio: (ratio: number) => void;
   setIsLeftSidebarOpen: (isOpen: boolean) => void;
+  setPendingCustomText: (text: string | null) => void;
   setTranslationSettings: (settings: Partial<TranslationSettings>) => void;
   
   // Annotation Actions
@@ -110,5 +112,6 @@ export interface ReaderState {
   setExtractedPageText: (pageNumber: number, text: string) => void;
   setTranslation: (pageNumber: number, item: Partial<TranslationItem>) => void;
   appendTranslationStream: (pageNumber: number, chunk: string) => void;
+  hydrateTranslations: (translations: Record<number, TranslationItem>) => void;
   resetReader: () => void;
 }

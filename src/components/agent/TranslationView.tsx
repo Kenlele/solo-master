@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -9,6 +9,7 @@ import {
   RotateCw,
   Copy,
   Check,
+  Download,
   AlertCircle,
   Sparkles,
   Zap,
@@ -30,6 +31,8 @@ export function TranslationView() {
     currentPage,
     extractedPages,
     translationsCache,
+    pendingCustomText,
+    setPendingCustomText,
     translationSettings,
     setTranslationSettings,
   } = useReaderStore();
@@ -61,6 +64,41 @@ export function TranslationView() {
 
   const currentText = extractedPages[currentPage] || '';
   const currentTranslation = translationsCache[currentPage];
+
+  const runCustomTranslation = useCallback(
+    (textToTranslate: string) => {
+      const trimmed = textToTranslate.trim();
+      if (!trimmed) return;
+
+      setIsCustomActive(true);
+      setCustomResult({
+        original: trimmed,
+        markdown: '',
+        status: 'translating',
+      });
+
+      translateCustomText(
+        trimmed,
+        (chunk) => {
+          setCustomResult((prev) => ({
+            ...prev,
+            markdown: prev.markdown + chunk,
+            status: 'translating',
+          }));
+        },
+        () => {
+          setCustomResult((prev) => ({ ...prev, markdown: '', status: 'translating' }));
+        },
+        () => {
+          setCustomResult((prev) => ({ ...prev, status: 'completed' }));
+        },
+        (errMsg) => {
+          setCustomResult((prev) => ({ ...prev, status: 'error', error: errMsg }));
+        }
+      );
+    },
+    [translateCustomText]
+  );
 
   // Sync settings state when opening modal
   const handleOpenSettings = () => {
@@ -109,37 +147,37 @@ export function TranslationView() {
     }
   }, [isCustomActive, currentPage, currentText, currentTranslationStatus, translatePage]);
 
-  const runCustomTranslation = (textToTranslate: string) => {
-    const trimmed = textToTranslate.trim();
-    if (!trimmed) return;
+  // Background prefetch translation for the next page once the current page completes
+  useEffect(() => {
+    if (isCustomActive || isStreaming || currentTranslationStatus !== 'completed') return;
+    if (!file) return;
+    const nextPage = currentPage + 1;
+    if (nextPage > file.totalPages) return;
+    const nextText = extractedPages[nextPage];
+    if (nextText && !translationsCache[nextPage]) {
+      translatePage(nextPage, nextText);
+    }
+  }, [
+    isCustomActive,
+    isStreaming,
+    currentTranslationStatus,
+    file,
+    currentPage,
+    extractedPages,
+    translationsCache,
+    translatePage,
+  ]);
 
-    setIsCustomActive(true);
-    setCustomResult({
-      original: trimmed,
-      markdown: '',
-      status: 'translating',
+  // Trigger custom translation when user selects text from PDF source drawer
+  useEffect(() => {
+    if (!pendingCustomText || !pendingCustomText.trim()) return;
+    const textToTranslate = pendingCustomText;
+    queueMicrotask(() => {
+      setPendingCustomText(null);
+      setCustomInput(textToTranslate);
+      runCustomTranslation(textToTranslate);
     });
-
-    translateCustomText(
-      trimmed,
-      (chunk) => {
-        setCustomResult((prev) => ({
-          ...prev,
-          markdown: prev.markdown + chunk,
-          status: 'translating',
-        }));
-      },
-      () => {
-        setCustomResult((prev) => ({ ...prev, markdown: '', status: 'translating' }));
-      },
-      () => {
-        setCustomResult((prev) => ({ ...prev, status: 'completed' }));
-      },
-      (errMsg) => {
-        setCustomResult((prev) => ({ ...prev, status: 'error', error: errMsg }));
-      }
-    );
-  };
+  }, [pendingCustomText, setPendingCustomText, runCustomTranslation]);
 
   // Handle Custom Translation Submission
   const handleCustomSubmit = (e?: React.FormEvent) => {
@@ -166,6 +204,34 @@ export function TranslationView() {
     }
   };
 
+  const completedPages = Object.values(translationsCache)
+    .filter((item) => item.status === 'completed' && item.translatedMarkdown.trim().length > 0)
+    .sort((a, b) => a.pageNumber - b.pageNumber);
+
+  const canExport = isCustomActive
+    ? customResult.markdown.trim().length > 0
+    : completedPages.length > 0;
+
+  const handleExportMarkdown = () => {
+    const baseName = (file?.name || 'translation').replace(/\.pdf$/i, '');
+    const content = isCustomActive
+      ? `# ${baseName} 自訂段落翻譯筆記\n\n${customResult.markdown.trim()}\n`
+      : `# ${baseName} 翻譯筆記\n\n${completedPages
+          .map((item) => item.translatedMarkdown.trim())
+          .join('\n\n---\n\n')}\n`;
+
+    if (!content.trim()) return;
+    const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${baseName}-翻譯筆記.md`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
   const handleRetry = () => {
     if (isCustomActive && customResult.original) {
       runCustomTranslation(customResult.original);
@@ -176,7 +242,7 @@ export function TranslationView() {
 
   const isTranslating = isCustomActive 
     ? (customResult.status === 'translating' || isStreaming)
-    : (currentTranslation?.status === 'translating' || isStreaming);
+    : currentTranslation?.status === 'translating';
 
   const isError = isCustomActive
     ? customResult.status === 'error'
@@ -243,6 +309,17 @@ export function TranslationView() {
               >
                 {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
                 <span className="hidden sm:inline">{copied ? '已複製' : '複製'}</span>
+              </button>
+            )}
+
+            {canExport && (
+              <button
+                onClick={handleExportMarkdown}
+                title="匯出目前所有已翻譯頁面的 Markdown 筆記 (.md)"
+                className="p-1.5 text-zinc-500 hover:text-zinc-900 rounded-lg hover:bg-zinc-100 transition-colors flex items-center gap-1 text-xs cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">匯出 .md</span>
               </button>
             )}
           </div>

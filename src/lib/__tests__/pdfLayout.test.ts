@@ -49,4 +49,104 @@ describe('extractStructuredTextFromPdfItems', () => {
     expect(output).toContain('Attention is all you need.');
     expect(output).toContain('We propose a new architecture.');
   });
+
+  it('reads two-column academic paper layout in full-width -> left-column -> right-column order without false tables', () => {
+    const items = [
+      // Full-width paper title spanning both columns
+      {
+        str: 'A Comprehensive Study of Transformer Scaling Laws',
+        transform: [1, 0, 0, 14, 70, 750],
+        width: 420,
+        height: 14,
+      },
+      // Interleaved left and right column prose rows at matching Y positions
+      {
+        str: 'Left col line 1: Neural networks scale predictably',
+        transform: [1, 0, 0, 10, 40, 700],
+        width: 220,
+        height: 10,
+      },
+      {
+        str: 'Right col line 1: Experiments confirm power-law curves',
+        transform: [1, 0, 0, 10, 310, 700],
+        width: 230,
+        height: 10,
+      },
+      {
+        str: 'Left col line 2: across several orders of magnitude in',
+        transform: [1, 0, 0, 10, 40, 686],
+        width: 220,
+        height: 10,
+      },
+      {
+        str: 'Right col line 2: across diverse downstream benchmarks',
+        transform: [1, 0, 0, 10, 310, 686],
+        width: 230,
+        height: 10,
+      },
+      {
+        str: 'Left col line 3: model parameters, dataset size, and',
+        transform: [1, 0, 0, 10, 40, 672],
+        width: 220,
+        height: 10,
+      },
+      {
+        str: 'Right col line 3: evaluated under zero-shot and few-shot',
+        transform: [1, 0, 0, 10, 310, 672],
+        width: 230,
+        height: 10,
+      },
+      {
+        str: 'Left col line 4: compute budget during pre-training.',
+        transform: [1, 0, 0, 10, 40, 658],
+        width: 220,
+        height: 10,
+      },
+      {
+        str: 'Right col line 4: settings with fixed evaluation prompts.',
+        transform: [1, 0, 0, 10, 310, 658],
+        width: 230,
+        height: 10,
+      },
+      {
+        str: 'Left col line 5: Prior work focused mainly on narrow',
+        transform: [1, 0, 0, 10, 40, 644],
+        width: 220,
+        height: 10,
+      },
+      {
+        str: 'Right col line 5: These empirical findings guide optimal',
+        transform: [1, 0, 0, 10, 310, 644],
+        width: 230,
+        height: 10,
+      },
+      {
+        str: 'Left col line 6: regimes without unified theoretical bounds.',
+        transform: [1, 0, 0, 10, 40, 630],
+        width: 220,
+        height: 10,
+      },
+      {
+        str: 'Right col line 6: allocation of compute and training tokens.',
+        transform: [1, 0, 0, 10, 310, 630],
+        width: 230,
+        height: 10,
+      },
+    ];
+
+    const output = extractStructuredTextFromPdfItems(items);
+    expect(output).not.toContain('|');
+
+    const titleIdx = output.indexOf('A Comprehensive Study of Transformer Scaling Laws');
+    const left1Idx = output.indexOf('Left col line 1');
+    const left6Idx = output.indexOf('Left col line 6');
+    const right1Idx = output.indexOf('Right col line 1');
+    const right6Idx = output.indexOf('Right col line 6');
+
+    expect(titleIdx).toBeGreaterThanOrEqual(0);
+    expect(titleIdx).toBeLessThan(left1Idx);
+    expect(left1Idx).toBeLessThan(left6Idx);
+    expect(left6Idx).toBeLessThan(right1Idx);
+    expect(right1Idx).toBeLessThan(right6Idx);
+  });
 });

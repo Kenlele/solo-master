@@ -40,6 +40,7 @@ export const useReaderStore = create<ReaderState>()(
       // Cache & Translation Settings
       extractedPages: {},
       translationsCache: {},
+      pendingCustomText: null,
       translationSettings: {
         systemPrompt: DEFAULT_SYSTEM_PROMPT,
         provider: 'auto',
@@ -49,6 +50,7 @@ export const useReaderStore = create<ReaderState>()(
       },
 
       // Actions
+      setPendingCustomText: (pendingCustomText) => set({ pendingCustomText }),
       setTranslationSettings: (newSettings) =>
         set((state) => ({
           translationSettings: {
@@ -339,12 +341,20 @@ export const useReaderStore = create<ReaderState>()(
         };
       }),
 
+      hydrateTranslations: (translations) => set((state) => ({
+        translationsCache: {
+          ...translations,
+          ...state.translationsCache,
+        },
+      })),
+
       resetReader: () => set({
         file: null,
         currentPage: 1,
         totalPages: 0,
         extractedPages: {},
         translationsCache: {},
+        pendingCustomText: null,
       }),
     }),
     {

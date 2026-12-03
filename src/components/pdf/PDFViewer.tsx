@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useCallback } from 'react';
+import React, { useEffect, useRef, useCallback, useState } from 'react';
 import { 
   ZoomIn, 
   ZoomOut, 
@@ -12,7 +12,10 @@ import {
   PenTool,
   MousePointer,
   Eraser,
-  Undo2
+  Undo2,
+  FileText,
+  X,
+  Zap
 } from 'lucide-react';
 import { useReaderStore } from '@/store/useReaderStore';
 import { usePDFViewer } from '@/hooks/usePDFViewer';
@@ -25,9 +28,11 @@ export function PDFViewer() {
   const totalPages = useReaderStore((s) => s.totalPages);
   const scale = useReaderStore((s) => s.scale);
   const rotation = useReaderStore((s) => s.rotation);
+  const extractedPages = useReaderStore((s) => s.extractedPages);
   const setCurrentPage = useReaderStore((s) => s.setCurrentPage);
   const setScale = useReaderStore((s) => s.setScale);
   const setRotation = useReaderStore((s) => s.setRotation);
+  const setPendingCustomText = useReaderStore((s) => s.setPendingCustomText);
   const activeDrawingTool = useReaderStore((s) => s.activeDrawingTool);
   const setActiveDrawingTool = useReaderStore((s) => s.setActiveDrawingTool);
   const activeStrokeColor = useReaderStore((s) => s.activeStrokeColor);
@@ -35,6 +40,9 @@ export function PDFViewer() {
   const activeStrokeSize = useReaderStore((s) => s.activeStrokeSize);
   const setActiveStrokeSize = useReaderStore((s) => s.setActiveStrokeSize);
   const undoStroke = useReaderStore((s) => s.undoStroke);
+
+  const [isTextDrawerOpen, setIsTextDrawerOpen] = useState(false);
+  const [selectedPassage, setSelectedPassage] = useState('');
 
   const {
     loadPdf,
@@ -357,6 +365,22 @@ export function PDFViewer() {
             <RotateCw className="w-3.5 h-3.5" />
           </button>
 
+          <button
+            onClick={() => {
+              setSelectedPassage('');
+              setIsTextDrawerOpen((open) => !open);
+            }}
+            title="原文選字與一鍵翻譯段落"
+            className={`px-2 py-1 rounded-full transition-colors flex items-center gap-1 cursor-pointer ${
+              isTextDrawerOpen
+                ? 'bg-zinc-900 text-white'
+                : 'hover:bg-zinc-100 text-zinc-700'
+            }`}
+          >
+            <FileText className="w-3.5 h-3.5" />
+            <span className="hidden md:inline text-[11px] font-medium">原文選字</span>
+          </button>
+
           <label
             title="開啟或更換新論文"
             className="p-1 rounded-full hover:bg-zinc-100 transition-colors cursor-pointer text-zinc-700"
@@ -374,6 +398,90 @@ export function PDFViewer() {
           </label>
         </div>
       </div>
+
+      {/* Selectable Extracted Source Text Drawer */}
+      {isTextDrawerOpen && (
+        <div className="absolute inset-x-4 bottom-16 top-4 z-40 bg-white/98 backdrop-blur-md border border-zinc-200 rounded-2xl shadow-2xl flex flex-col overflow-hidden">
+          <div className="px-4 py-3 border-b border-zinc-200 bg-zinc-50/80 flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <FileText className="w-4 h-4 text-zinc-700 shrink-0" />
+              <span className="text-xs font-semibold text-zinc-900 truncate">
+                第 {currentPage} 頁原文選字
+              </span>
+              <span className="text-[11px] text-zinc-400 hidden sm:inline">
+                （反白文字或點擊段落即可送出翻譯）
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={!selectedPassage}
+                onClick={() => {
+                  if (!selectedPassage) return;
+                  setPendingCustomText(selectedPassage);
+                  setSelectedPassage('');
+                  setIsTextDrawerOpen(false);
+                }}
+                className="px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 disabled:opacity-30 text-white text-xs font-medium flex items-center gap-1 transition-colors cursor-pointer"
+              >
+                <Zap className="w-3.5 h-3.5 text-yellow-400" />
+                <span>⚡ 翻譯選取段落</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsTextDrawerOpen(false)}
+                title="關閉原文選字面板"
+                className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-800 hover:bg-zinc-200/60 transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div
+            onMouseUp={() => {
+              const sel = window.getSelection()?.toString().trim() || '';
+              setSelectedPassage(sel);
+            }}
+            onKeyUp={() => {
+              const sel = window.getSelection()?.toString().trim() || '';
+              setSelectedPassage(sel);
+            }}
+            className="flex-1 overflow-y-auto p-4 md:p-6 space-y-3 select-text custom-scrollbar"
+          >
+            {!(extractedPages[currentPage] || '').trim() ? (
+              <div className="py-16 text-center text-xs text-zinc-400">
+                第 {currentPage} 頁尚無可選取的提取文字（可能仍在載入或為掃描圖檔）。
+              </div>
+            ) : (
+              (extractedPages[currentPage] || '')
+                .split(/\n\s*\n/)
+                .map((para) => para.trim())
+                .filter(Boolean)
+                .map((para, idx) => (
+                  <div
+                    key={idx}
+                    onClick={() => {
+                      const sel = window.getSelection()?.toString().trim();
+                      if (!sel) {
+                        setSelectedPassage(para);
+                      }
+                    }}
+                    className={`p-3 rounded-xl border text-xs leading-relaxed text-zinc-800 whitespace-pre-wrap transition-colors ${
+                      selectedPassage === para
+                        ? 'bg-amber-50/70 border-amber-300'
+                        : 'bg-zinc-50/50 border-zinc-200/80 hover:border-zinc-300 hover:bg-white'
+                    }`}
+                  >
+                    {para}
+                  </div>
+                ))
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

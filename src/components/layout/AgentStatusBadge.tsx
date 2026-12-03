@@ -23,6 +23,9 @@ export function AgentStatusBadge() {
     let isSubscribed = true;
 
     async function checkAgentEvents() {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return;
+      }
       try {
         const res = await fetch('/api/agent/open-pdf');
         if (!res.ok || !isSubscribed) return;
@@ -55,12 +58,20 @@ export function AgentStatusBadge() {
       }
     }
 
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void checkAgentEvents();
+      }
+    };
+
     const interval = setInterval(checkAgentEvents, 1500);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     checkAgentEvents();
 
     return () => {
       isSubscribed = false;
       clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [loadPdf]);
 
