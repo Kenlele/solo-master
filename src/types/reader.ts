@@ -21,6 +21,7 @@ export interface PDFFileInfo {
   filePath?: string; // Local absolute disk path for history reload
   arrayBuffer?: ArrayBuffer;
   url?: string;
+  loadedAt?: number;
 }
 
 export interface DocumentHistoryItem {
@@ -33,6 +34,7 @@ export interface DocumentHistoryItem {
   filePath?: string; // Local absolute disk path
   arrayBuffer?: ArrayBuffer;
   url?: string;
+  loadedAt?: number;
 }
 
 export type TranslationStatus = 'idle' | 'translating' | 'completed' | 'error';

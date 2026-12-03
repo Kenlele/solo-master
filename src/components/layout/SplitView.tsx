@@ -19,10 +19,15 @@ export function SplitView() {
 
   // Global window drag and drop listener for instant PDF loading from anywhere
   useEffect(() => {
+    const resetDragState = () => {
+      dragCounterRef.current = 0;
+      setIsWindowDragOver(false);
+    };
+
     const handleDragEnter = (e: DragEvent) => {
       e.preventDefault();
       dragCounterRef.current += 1;
-      if (e.dataTransfer && e.dataTransfer.types.includes('Files')) {
+      if (e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files')) {
         setIsWindowDragOver(true);
       }
     };
@@ -37,35 +42,49 @@ export function SplitView() {
     const handleDragLeave = (e: DragEvent) => {
       e.preventDefault();
       dragCounterRef.current -= 1;
-      if (dragCounterRef.current <= 0) {
-        dragCounterRef.current = 0;
-        setIsWindowDragOver(false);
+      if (dragCounterRef.current <= 0 || e.relatedTarget === null) {
+        resetDragState();
       }
     };
 
     const handleDrop = async (e: DragEvent) => {
       e.preventDefault();
-      dragCounterRef.current = 0;
-      setIsWindowDragOver(false);
+      resetDragState();
 
       const files = e.dataTransfer?.files;
       if (files && files.length > 0) {
         const file = files[0];
         if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
-          await loadPdf(file);
+          try {
+            await loadPdf(file);
+          } catch (err) {
+            console.error('Failed to load dropped PDF:', err);
+          }
         }
       }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') resetDragState();
     };
 
     window.addEventListener('dragenter', handleDragEnter);
     window.addEventListener('dragover', handleDragOver);
     window.addEventListener('dragleave', handleDragLeave);
-    window.addEventListener('drop', handleDrop);
+    window.addEventListener('drop', handleDrop, true);
+    window.addEventListener('dragend', resetDragState);
+    window.addEventListener('blur', resetDragState);
+    window.addEventListener('mousedown', resetDragState);
+    window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('dragenter', handleDragEnter);
       window.removeEventListener('dragover', handleDragOver);
       window.removeEventListener('dragleave', handleDragLeave);
-      window.removeEventListener('drop', handleDrop);
+      window.removeEventListener('drop', handleDrop, true);
+      window.removeEventListener('dragend', resetDragState);
+      window.removeEventListener('blur', resetDragState);
+      window.removeEventListener('mousedown', resetDragState);
+      window.removeEventListener('keydown', handleKeyDown);
     };
   }, [loadPdf]);
 

@@ -184,6 +184,7 @@ export function usePDFViewer() {
           filePath: resolvedFilePath,
           arrayBuffer,
           url: typeof source === 'string' ? source : undefined,
+          loadedAt: Date.now(),
         });
 
         setTotalPages(doc.numPages);

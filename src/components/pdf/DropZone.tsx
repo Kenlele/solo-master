@@ -15,32 +15,18 @@ export function DropZone({ onFileSelect }: DropZoneProps) {
 
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
-    e.stopPropagation();
     setIsDragOver(true);
   };
 
   const handleDragLeave = (e: React.DragEvent) => {
     e.preventDefault();
-    e.stopPropagation();
     setIsDragOver(false);
   };
 
-  const handleDrop = async (e: React.DragEvent) => {
+  const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
-    e.stopPropagation();
     setIsDragOver(false);
-
-    const files = e.dataTransfer.files;
-    if (files && files.length > 0) {
-      const file = files[0];
-      if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
-        if (onFileSelect) {
-          onFileSelect(file);
-        } else {
-          await loadPdf(file);
-        }
-      }
-    }
+    // Actual file loading is handled by SplitView's global capture-phase drop handler
   };
 
   const handleFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {

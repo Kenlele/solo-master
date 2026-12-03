@@ -148,7 +148,7 @@ export function PDFViewer() {
 
         {Array.from({ length: totalPages }, (_, i) => i + 1).map((pageNum) => (
           <PDFPage
-            key={`${file.id}-page-${pageNum}`}
+            key={`${file.id}-${file.loadedAt ?? 0}-page-${pageNum}`}
             pageNumber={pageNum}
             scale={scale}
             rotation={rotation}
