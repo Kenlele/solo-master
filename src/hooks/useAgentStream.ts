@@ -3,6 +3,61 @@
 import { useState, useCallback, useRef } from 'react';
 import { useReaderStore } from '@/store/useReaderStore';
 
+async function consumeTranslationSSE(
+  response: Response,
+  onChunk: (chunk: string) => void
+): Promise<void> {
+  if (!response.ok) {
+    let errorDetail = `HTTP ${response.status}: ${response.statusText}`;
+    try {
+      const errJson = await response.json();
+      if (errJson?.error) errorDetail = errJson.error;
+    } catch {
+      // keep HTTP status fallback
+    }
+    throw new Error(errorDetail);
+  }
+
+  if (!response.body) {
+    throw new Error('No response body from agent');
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let done = false;
+  let buffer = '';
+
+  while (!done) {
+    const { value, done: readerDone } = await reader.read();
+    done = readerDone;
+
+    if (value) {
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith(':')) continue;
+        if (trimmed === 'data: [DONE]') return;
+
+        if (trimmed.startsWith('data: ')) {
+          const jsonStr = trimmed.slice(6);
+          try {
+            const parsed = JSON.parse(jsonStr);
+            const contentChunk = parsed.choices?.[0]?.delta?.content || '';
+            if (contentChunk) {
+              onChunk(contentChunk);
+            }
+          } catch {
+            // ignore partial JSON frames
+          }
+        }
+      }
+    }
+  }
+}
+
 export function useAgentStream() {
   const [isStreaming, setIsStreaming] = useState(false);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -21,7 +76,8 @@ export function useAgentStream() {
         return;
       }
 
-      const { translationsCache, setTranslation, appendTranslationStream, translationSettings } = useReaderStore.getState();
+      const { translationsCache, setTranslation, appendTranslationStream, translationSettings } =
+        useReaderStore.getState();
 
       // Check cache unless forced: verify cache exists and is completed
       const cached = translationsCache[pageNumber];
@@ -59,48 +115,9 @@ export function useAgentStream() {
           signal: abortControllerRef.current.signal,
         });
 
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-        }
-
-        if (!response.body) {
-          throw new Error('No response body from agent');
-        }
-
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder('utf-8');
-        let done = false;
-        let buffer = '';
-
-        while (!done) {
-          const { value, done: readerDone } = await reader.read();
-          done = readerDone;
-
-          if (value) {
-            buffer += decoder.decode(value, { stream: true });
-            const lines = buffer.split('\n');
-            buffer = lines.pop() || '';
-
-            for (const line of lines) {
-              const trimmed = line.trim();
-              if (!trimmed || trimmed.startsWith(':')) continue;
-              if (trimmed === 'data: [DONE]') break;
-
-              if (trimmed.startsWith('data: ')) {
-                const jsonStr = trimmed.slice(6);
-                try {
-                  const parsed = JSON.parse(jsonStr);
-                  const contentChunk = parsed.choices?.[0]?.delta?.content || '';
-                  if (contentChunk) {
-                    appendTranslationStream(pageNumber, contentChunk);
-                  }
-                } catch {
-                  // ignore chunk parse errors
-                }
-              }
-            }
-          }
-        }
+        await consumeTranslationSSE(response, (chunk) => {
+          appendTranslationStream(pageNumber, chunk);
+        });
 
         useReaderStore.getState().setTranslation(pageNumber, { status: 'completed' });
       } catch (err: unknown) {
@@ -156,49 +173,7 @@ export function useAgentStream() {
           signal: abortControllerRef.current.signal,
         });
 
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-        }
-
-        if (!response.body) {
-          throw new Error('No response body from agent');
-        }
-
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder('utf-8');
-        let done = false;
-        let buffer = '';
-
-        while (!done) {
-          const { value, done: readerDone } = await reader.read();
-          done = readerDone;
-
-          if (value) {
-            buffer += decoder.decode(value, { stream: true });
-            const lines = buffer.split('\n');
-            buffer = lines.pop() || '';
-
-            for (const line of lines) {
-              const trimmed = line.trim();
-              if (!trimmed || trimmed.startsWith(':')) continue;
-              if (trimmed === 'data: [DONE]') break;
-
-              if (trimmed.startsWith('data: ')) {
-                const jsonStr = trimmed.slice(6);
-                try {
-                  const parsed = JSON.parse(jsonStr);
-                  const contentChunk = parsed.choices?.[0]?.delta?.content || '';
-                  if (contentChunk) {
-                    onChunk(contentChunk);
-                  }
-                } catch {
-                  // ignore
-                }
-              }
-            }
-          }
-        }
-
+        await consumeTranslationSSE(response, onChunk);
         onComplete();
       } catch (err: unknown) {
         if (err instanceof Error && err.name === 'AbortError') return;

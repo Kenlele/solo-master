@@ -106,4 +106,33 @@ describe('useReaderStore', () => {
     clearPageStrokes(1);
     expect(useReaderStore.getState().annotations[sampleFile.id][1]).toEqual([]);
   });
+
+  it('never persists apiKey in storage partialize output', () => {
+    const { setTranslationSettings } = useReaderStore.getState();
+    setTranslationSettings({
+      provider: 'custom_llm',
+      apiKey: 'sk-secret-test-key',
+      apiEndpoint: 'https://api.openai.com/v1/chat/completions',
+      modelName: 'gpt-4o-mini',
+    });
+
+    const partialize = useReaderStore.persist.getOptions().partialize;
+    const persisted = partialize?.(useReaderStore.getState()) as {
+      translationSettings?: { apiKey?: string; provider?: string; modelName?: string };
+    };
+    expect(persisted?.translationSettings?.apiKey).toBe('');
+    expect(persisted?.translationSettings?.provider).toBe('custom_llm');
+    expect(persisted?.translationSettings?.modelName).toBe('gpt-4o-mini');
+  });
+
+  it('cleans up orphan annotations when removing a history item', () => {
+    const { setFile, addStroke, removeHistoryItem } = useReaderStore.getState();
+    setFile(sampleFile);
+    addStroke(1, makeStroke('s1'));
+    expect(useReaderStore.getState().annotations[sampleFile.id]?.[1]).toHaveLength(1);
+
+    removeHistoryItem(sampleFile.id);
+    expect(useReaderStore.getState().history).toHaveLength(0);
+    expect(useReaderStore.getState().annotations[sampleFile.id]).toBeUndefined();
+  });
 });

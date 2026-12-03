@@ -1,81 +1,21 @@
 import { NextRequest } from 'next/server';
+import { validateLlmEndpoint } from '@/lib/security';
+import {
+  formatSectionHeading,
+  preprocessAcademicText,
+  refineAcademicTerminology,
+} from '@/lib/translation';
 
 export const runtime = 'nodejs';
 
 /**
- * 1. Pre-process academic raw text from PDF
- * Removes line-wrap hyphens, fixes ligatures, normalizes whitespaces
- */
-function preprocessAcademicText(rawText: string): string {
-  if (!rawText) return '';
-
-  return rawText
-    // Fix hyphenated line-break words: "trans-\n duction" -> "transduction"
-    .replace(/([a-zA-Z]+)-\s*\n\s*([a-zA-Z]+)/g, '$1$2')
-    // Fix common PDF ligatures
-    .replace(/\uFB00/g, 'ff')
-    .replace(/\uFB01/g, 'fi')
-    .replace(/\uFB02/g, 'fl')
-    .replace(/\uFB03/g, 'ffi')
-    .replace(/\uFB04/g, 'ffl')
-    // Remove isolated arXiv or journal watermark lines
-    .replace(/^arXiv:\d+\.\d+v\d+\s+\[.*?\]\s+\d+\s+\w+\s+\d+$/gim, '')
-    // Split combined "Abstract\n" or "Introduction\n" into separate lines
-    .replace(/^(Abstract|Introduction|Related Work|Background|Methodology|Experiments|Results|Conclusion)\s*\n/gim, '$1\n\n')
-    // Join wrapped single-line breaks inside sentences
-    .replace(/([^\n\.\:\!\?])\n([a-z0-9\(\[\$])/gi, '$1 $2')
-    .trim();
-}
-
-/**
- * Apply academic glossary refinement to translated Chinese text
- */
-function refineAcademicTerminology(chineseText: string): string {
-  const refined = chineseText
-    .replace(/殘留連接/g, '殘差連接 (Residual Connection)')
-    .replace(/殘差網絡/g, '殘差網路 (ResNet)')
-    .replace(/層歸一化/g, '層正規化 (Layer Normalization)')
-    .replace(/自我注意力/g, '自注意力機制 (Self-Attention)')
-    .replace(/多頭部注意力/g, '多頭注意力機制 (Multi-Head Attention)')
-    .replace(/縮放點積注意力/g, '縮放點積注意力 (Scaled Dot-Product Attention)')
-    .replace(/位置編碼/g, '位置編碼 (Positional Encoding)')
-    .replace(/前饋神經網絡/g, '前饋神經網路 (Feed-Forward Neural Network)')
-    .replace(/前饋網絡/g, '前饋網路 (Feed-Forward Network)')
-    .replace(/最先進技術/g, '當前最佳水準 (SOTA)')
-    .replace(/最先進的水準/g, '當前最佳水準 (SOTA)')
-    .replace(/消融研究/g, '消融實驗 (Ablation Study)')
-    .replace(/消融實驗/g, '消融實驗 (Ablation Study)')
-    .replace(/基準面/g, '基準測試 (Benchmark)')
-    .replace(/反向傳播算法/g, '反向傳播 (Backpropagation)')
-    .replace(/過度擬合/g, '過擬合 (Overfitting)')
-    .replace(/欠擬合/g, '欠擬合 (Underfitting)')
-    .replace(/超參數設置/g, '超參數設定 (Hyperparameters)')
-    .replace(/特徵提取/g, '特徵提取 (Feature Extraction)')
-    .replace(/嵌入向量/g, '嵌入向量 (Embeddings)')
-    .replace(/嵌入層/g, '嵌入層 (Embedding Layer)')
-    .replace(/梯度消失/g, '梯度消失 (Vanishing Gradient)')
-    .replace(/梯度爆炸/g, '梯度爆炸 (Exploding Gradient)')
-    .replace(/學習率/g, '學習率 (Learning Rate)')
-    .replace(/批次大小/g, '批次大小 (Batch Size)')
-    .replace(/微調/g, '微調 (Fine-Tuning)')
-    .replace(/預訓練/g, '預訓練 (Pre-training)')
-    .replace(/推論/g, '推論 (Inference)')
-    .replace(/權重矩陣/g, '權重矩陣 (Weight Matrix)')
-    .replace(/激活函數/g, '激活函數 (Activation Function)')
-    .replace(/損失函數/g, '損失函數 (Loss Function)')
-    .replace(/正則化/g, '正規化 (Regularization)');
-
-  return refined;
-}
-
-/**
- * 3. Multi-Engine Neural Translation Pipeline (100% Reliable Traditional Chinese)
+ * Multi-Engine Neural Translation Pipeline (100% Reliable Traditional Chinese)
  */
 async function translateBlock(text: string): Promise<string> {
   const clean = text.trim();
   if (!clean) return '';
 
-  // Provider 1: Google Mobile Web Translation Engine (High precision, no 429 rate limit)
+  // Provider 1: Google Mobile Web Translation Engine
   try {
     const url = `https://translate.google.com/m?sl=auto&tl=zh-TW&q=${encodeURIComponent(clean)}`;
     const res = await fetch(url, {
@@ -83,7 +23,7 @@ async function translateBlock(text: string): Promise<string> {
         'User-Agent':
           'Mozilla/5.0 (iPhone; CPU iPhone OS 16_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.0 Mobile/15E148 Safari/604.1',
       },
-      signal: AbortSignal.timeout(6000),
+      signal: AbortSignal.timeout(8000),
     });
 
     if (res.ok) {
@@ -101,21 +41,21 @@ async function translateBlock(text: string): Promise<string> {
         }
       }
     }
-  } catch (err) {
+  } catch {
     // try next provider
   }
 
   // Provider 2: MyMemory Neural Academic Translation API
   try {
     const url = `https://api.mymemory.translated.net/get?q=${encodeURIComponent(clean)}&langpair=en|zh-TW`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(6000) });
+    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
     if (res.ok) {
       const data = await res.json();
       if (data.responseData?.translatedText && data.responseData.translatedText.trim().length > 0) {
         return refineAcademicTerminology(data.responseData.translatedText);
       }
     }
-  } catch (err) {
+  } catch {
     // try next provider
   }
 
@@ -130,7 +70,7 @@ async function translateBlock(text: string): Promise<string> {
         'User-Agent':
           'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
       },
-      signal: AbortSignal.timeout(6000),
+      signal: AbortSignal.timeout(8000),
     });
 
     if (res.ok) {
@@ -145,98 +85,44 @@ async function translateBlock(text: string): Promise<string> {
         }
       }
     }
-  } catch (err) {
-    // fallback
+  } catch {
+    // fallback to original text
   }
 
   return clean;
 }
 
 /**
- * 4. Section classification & Header formatting (Strict length check)
+ * Split long paragraphs into <=600 char chunks preserving sentence boundaries.
  */
-function formatSectionHeading(rawHeading: string): string | null {
-  const h = rawHeading.trim();
-  if (h.length > 70) return null; // Only short heading titles!
+function splitParagraphIntoChunks(paragraph: string): string[] {
+  if (paragraph.length <= 1000) return [paragraph];
 
-  if (/^abstract$/i.test(h)) return '📋 論文摘要 (Abstract)';
-  if (/^1(\.|\s)+introduction/i.test(h) || /^introduction$/i.test(h)) return '1. 研究背景與引言 (Introduction)';
-  if (/^2(\.|\s)+background/i.test(h) || /^background$/i.test(h)) return '2. 理論背景 (Background)';
-  if (/^2(\.|\s)+related work/i.test(h) || /^related work$/i.test(h)) return '2. 相關文獻與研究現況 (Related Work)';
-  if (/^3(\.|\s)+model architecture/i.test(h) || /^model architecture$/i.test(h)) return '3. 模型架構與核心機制 (Model Architecture)';
-  if (/^3(\.|\s)+method(ology)?/i.test(h) || /^method(ology)?$/i.test(h)) return '3. 研究方法論 (Methodology)';
-  if (/^4(\.|\s)+training/i.test(h) || /^training$/i.test(h)) return '4. 模型訓練與超參數配置 (Training)';
-  if (/^4(\.|\s)+experiment/i.test(h) || /^experiment/i.test(h)) return '4. 實驗設計與評估 (Experiments)';
-  if (/^5(\.|\s)+result/i.test(h) || /^result/i.test(h)) return '5. 實驗結果分析與對比 (Results)';
-  if (/^6(\.|\s)+conclusion/i.test(h) || /^conclusion$/i.test(h)) return '6. 結論與未來方向 (Conclusion)';
-  if (/^references$/i.test(h)) return '📚 參考文獻 (References)';
+  const sentences = paragraph.match(/[^.!?]+[.!?]+(\s|$)/g) || [paragraph];
+  const chunks: string[] = [];
+  let current = '';
 
-  if (/^[0-9]+(\.[0-9]+)+\s+[A-Z]/.test(h) && h.length < 60) {
-    return h;
-  }
-
-  return null;
-}
-
-/**
- * 5. Pure Academic Translation Pipeline (Faithful 100% translation, no speculative conclusion)
- */
-async function generateAdvancedAcademicTranslation(rawText: string, pageNumber: number, isCustom: boolean = false): Promise<string> {
-  const cleaned = preprocessAcademicText(rawText);
-  if (!cleaned) {
-    return '*(無可提取的文字內容或為純圖像)*';
-  }
-
-  const rawParagraphs = cleaned
-    .split(/\n\s*\n/)
-    .map((p) => p.trim())
-    .filter((p) => p.length > 0);
-
-  let markdownOutput = isCustom 
-    ? '' 
-    : (pageNumber > 0 ? `### 📄 第 ${pageNumber} 頁 學術繁體中文對照翻譯\n\n` : '');
-
-  for (let i = 0; i < rawParagraphs.length; i++) {
-    const p = rawParagraphs[i];
-
-    // Check if this is a section heading
-    const recognizedHeader = formatSectionHeading(p);
-    if (recognizedHeader) {
-      markdownOutput += `#### 📌 ${recognizedHeader}\n\n`;
-      continue;
-    }
-
-    // Body paragraph translation
-    if (p.length > 1000) {
-      const sentences = p.match(/[^.!?]+[.!?]+(\s|$)/g) || [p];
-      let currentChunk = '';
-      for (const sentence of sentences) {
-        if ((currentChunk + sentence).length > 600) {
-          const zh = await translateBlock(currentChunk);
-          markdownOutput += `${zh}\n\n`;
-          currentChunk = sentence;
-        } else {
-          currentChunk += sentence;
-        }
-      }
-      if (currentChunk.trim()) {
-        const zh = await translateBlock(currentChunk);
-        markdownOutput += `${zh}\n\n`;
-      }
+  for (const sentence of sentences) {
+    if ((current + sentence).length > 600 && current.trim()) {
+      chunks.push(current.trim());
+      current = sentence;
     } else {
-      const zh = await translateBlock(p);
-      markdownOutput += `${zh}\n\n`;
+      current += sentence;
     }
   }
 
-  return markdownOutput.trim();
+  if (current.trim()) {
+    chunks.push(current.trim());
+  }
+
+  return chunks;
 }
 
 const DEFAULT_PROMPT = `你是一位頂尖專業的電腦科學與 AI 學術論文翻譯專家。請將輸入的學術論文英文內容精確、通順地翻譯為流暢嚴謹的台灣繁體中文。
 要求：
 1. 【純翻譯】：100% 忠實對照原文逐段翻譯，嚴禁輸出任何結論、心得、額外解讀或摘要。
 2. 【專有名詞】：專業名詞請附帶英文對照（例如：自注意力機制 Self-Attention、多頭注意力機制 Multi-Head Attention、殘差連接 Residual Connection、位置編碼 Positional Encoding）。
-3. 【排版與公式】：完整保留數學符號、代號（如 $W_Q$、$\text{Softmax}$）與原始段落結構。`;
+3. 【排版與公式】：完整保留數學符號、代號（如 $W_Q$、$\\text{Softmax}$）與原始段落結構。`;
 
 /**
  * POST /api/agent/stream
@@ -246,6 +132,7 @@ export async function POST(req: NextRequest) {
     const { pageNumber = 1, text = '', isCustom = false, systemPrompt, settings } = await req.json();
     const effectivePrompt = (systemPrompt && systemPrompt.trim()) || DEFAULT_PROMPT;
     const provider = settings?.provider || 'auto';
+    let fallbackNotice = '';
 
     // 1. If user explicitly configured Local Ollama / LM Studio
     if (provider === 'ollama') {
@@ -254,10 +141,17 @@ export async function POST(req: NextRequest) {
         process.env.OLLAMA_HOST ||
         process.env.LOCAL_LLM_URL ||
         'http://127.0.0.1:11434/v1/chat/completions';
+      const endpointCheck = validateLlmEndpoint(ollamaEndpoint, 'ollama');
+      if (!endpointCheck.valid || !endpointCheck.url) {
+        return new Response(
+          JSON.stringify({ error: endpointCheck.error || '無效的 Ollama Endpoint' }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
       const ollamaModel = settings?.modelName || process.env.OLLAMA_MODEL || process.env.LOCAL_LLM_MODEL || 'llama3.2';
 
       try {
-        const localRes = await fetch(ollamaEndpoint, {
+        const localRes = await fetch(endpointCheck.url.toString(), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -273,7 +167,7 @@ export async function POST(req: NextRequest) {
             ],
             stream: true,
           }),
-          signal: AbortSignal.timeout(3000),
+          signal: AbortSignal.timeout(30000),
         });
 
         if (localRes.ok && localRes.body) {
@@ -285,8 +179,10 @@ export async function POST(req: NextRequest) {
             },
           });
         }
+        fallbackNotice = `> ⚠️ 本地 Ollama (${ollamaModel}) 回應 HTTP ${localRes.status}，已自動降級為內建翻譯引擎。\n\n`;
       } catch (err) {
         console.warn('[Ollama Engine] Local connection fallback:', err);
+        fallbackNotice = `> ⚠️ 本地 Ollama (${ollamaModel}) 連線失敗或逾時，已自動降級為內建翻譯引擎。\n\n`;
       }
     }
 
@@ -298,6 +194,13 @@ export async function POST(req: NextRequest) {
         (process.env.DEEPSEEK_API_KEY
           ? 'https://api.deepseek.com/v1/chat/completions'
           : 'https://api.openai.com/v1/chat/completions');
+      const endpointCheck = validateLlmEndpoint(apiEndpoint, 'custom_llm');
+      if (!endpointCheck.valid || !endpointCheck.url) {
+        return new Response(
+          JSON.stringify({ error: endpointCheck.error || '無效的自訂 LLM API Endpoint' }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
       const modelName =
         settings?.modelName ||
         process.env.LOCAL_LLM_MODEL ||
@@ -310,7 +213,7 @@ export async function POST(req: NextRequest) {
           headers['Authorization'] = `Bearer ${apiKey}`;
         }
 
-        const llmRes = await fetch(apiEndpoint, {
+        const llmRes = await fetch(endpointCheck.url.toString(), {
           method: 'POST',
           headers,
           body: JSON.stringify({
@@ -326,7 +229,7 @@ export async function POST(req: NextRequest) {
             ],
             stream: true,
           }),
-          signal: AbortSignal.timeout(12000),
+          signal: AbortSignal.timeout(30000),
         });
 
         if (llmRes.ok && llmRes.body) {
@@ -338,32 +241,73 @@ export async function POST(req: NextRequest) {
             },
           });
         }
+        fallbackNotice = `> ⚠️ 自訂 LLM (${modelName}) 回應 HTTP ${llmRes.status}，已自動降級為內建翻譯引擎。\n\n`;
       } catch (err) {
         console.warn('[Custom LLM] Request fallback:', err);
+        fallbackNotice = `> ⚠️ 自訂 LLM (${modelName}) 連線失敗或逾時，已自動降級為內建翻譯引擎。\n\n`;
       }
     }
 
-    // 3. High-Speed Standalone Pure Neural Academic Translation Engine (Default - 100% Free & Standalone)
-    const advancedChineseMarkdown = await generateAdvancedAcademicTranslation(text, pageNumber, isCustom);
-
-    // Stream out chunks with pleasant typewriter pacing
-    const chunks = advancedChineseMarkdown.split(/(?<=[，。！？\n\s>])/);
+    // 3. True Per-Paragraph Streaming Standalone Translation Engine (Default - Free & Low TTFB)
+    const cleaned = preprocessAcademicText(text);
     const encoder = new TextEncoder();
 
-    const stream = new ReadableStream({
-      async start(controller) {
-        for (let i = 0; i < chunks.length; i++) {
-          const chunk = chunks[i];
-          if (!chunk) continue;
+    const enqueueChunk = (controller: ReadableStreamDefaultController<Uint8Array>, content: string) => {
+      if (!content) return;
+      const payload = `data: ${JSON.stringify({
+        choices: [{ delta: { content } }],
+      })}\n\n`;
+      controller.enqueue(encoder.encode(payload));
+    };
 
-          const payload = `data: ${JSON.stringify({
-            choices: [{ delta: { content: chunk } }],
-          })}\n\n`;
-          controller.enqueue(encoder.encode(payload));
-          await new Promise((r) => setTimeout(r, 6)); // Smooth high-speed typewriter stream
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        try {
+          if (fallbackNotice) {
+            enqueueChunk(controller, fallbackNotice);
+          }
+
+          if (!cleaned) {
+            enqueueChunk(controller, '*(無可提取的文字內容或為純圖像)*');
+            controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+            controller.close();
+            return;
+          }
+
+          if (!isCustom && pageNumber > 0) {
+            enqueueChunk(controller, `### 📄 第 ${pageNumber} 頁 學術繁體中文對照翻譯\n\n`);
+          }
+
+          const rawParagraphs = cleaned
+            .split(/\n\s*\n/)
+            .map((p) => p.trim())
+            .filter((p) => p.length > 0);
+
+          for (const paragraph of rawParagraphs) {
+            if (req.signal.aborted) break;
+
+            const recognizedHeader = formatSectionHeading(paragraph);
+            if (recognizedHeader) {
+              enqueueChunk(controller, `#### 📌 ${recognizedHeader}\n\n`);
+              continue;
+            }
+
+            const subChunks = splitParagraphIntoChunks(paragraph);
+            for (const subChunk of subChunks) {
+              if (req.signal.aborted) break;
+              const translated = await translateBlock(subChunk);
+              if (translated) {
+                enqueueChunk(controller, `${translated}\n\n`);
+              }
+            }
+          }
+
+          controller.enqueue(encoder.encode('data: [DONE]\n\n'));
+          controller.close();
+        } catch (err) {
+          console.error('Streaming translation error:', err);
+          controller.error(err);
         }
-        controller.enqueue(encoder.encode('data: [DONE]\n\n'));
-        controller.close();
       },
     });
 

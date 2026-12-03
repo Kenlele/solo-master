@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
-import os from 'os';
+import {
+  MAX_PDF_SIZE_BYTES,
+  isPathInsideDir,
+  isPdfBuffer,
+  isPdfExtension,
+  sanitizeFileId,
+} from '@/lib/security';
 
 export const runtime = 'nodejs';
 
@@ -14,8 +20,21 @@ function ensureStorageDir() {
   }
 }
 
+function resolveSafeStoragePdf(candidate: string): string | null {
+  const resolved = path.resolve(candidate);
+  if (!isPathInsideDir(resolved, STORAGE_DIR)) return null;
+  if (!isPdfExtension(resolved)) return null;
+  if (!fs.existsSync(resolved)) return null;
+  try {
+    if (!fs.statSync(resolved).isFile()) return null;
+  } catch {
+    return null;
+  }
+  return resolved;
+}
+
 /**
- * GET: Retrieve PDF file by id, path, or filename
+ * GET: Retrieve cached PDF file strictly from storage/papers/
  */
 export async function GET(req: NextRequest) {
   try {
@@ -25,69 +44,38 @@ export async function GET(req: NextRequest) {
     const filePath = searchParams.get('path');
     const fileNameParam = searchParams.get('name');
 
-    let targetPath = '';
+    let targetPath: string | null = null;
 
     // 1. Check if fileId exists in storage/papers/
     if (fileId) {
-      const sanitizedId = fileId.replace(/[^a-zA-Z0-9_\-\.]/g, '_');
-      const storedPathWithExt = path.join(STORAGE_DIR, `${sanitizedId}.pdf`);
-      const storedPathRaw = path.join(STORAGE_DIR, sanitizedId);
-
-      if (fs.existsSync(storedPathWithExt)) {
-        targetPath = storedPathWithExt;
-      } else if (fs.existsSync(storedPathRaw)) {
-        targetPath = storedPathRaw;
+      const sanitizedId = sanitizeFileId(fileId);
+      const candidates = [
+        path.join(STORAGE_DIR, `${sanitizedId}.pdf`),
+        path.join(STORAGE_DIR, sanitizedId),
+      ];
+      for (const candidate of candidates) {
+        targetPath = resolveSafeStoragePdf(candidate);
+        if (targetPath) break;
       }
     }
 
-    // 2. Check if absolute or relative filePath exists
+    // 2. Allow filePath ONLY if it strictly points inside storage/papers/
     if (!targetPath && filePath) {
       const resolved = path.isAbsolute(filePath)
         ? filePath
-        : path.resolve(process.cwd(), filePath);
-
-      if (fs.existsSync(resolved)) {
-        targetPath = resolved;
-      }
+        : path.resolve(STORAGE_DIR, filePath);
+      targetPath = resolveSafeStoragePdf(resolved);
     }
 
-    // 3. Check storage/papers/ by fileName
+    // 3. Check storage/papers/ by sanitized fileName
     if (!targetPath && fileNameParam) {
-      const candidate = path.join(STORAGE_DIR, fileNameParam);
-      if (fs.existsSync(candidate)) {
-        targetPath = candidate;
-      }
+      const sanitizedName = sanitizeFileId(fileNameParam);
+      targetPath = resolveSafeStoragePdf(path.join(STORAGE_DIR, sanitizedName));
     }
 
-    // 4. Fallback search common user directories
-    if (!targetPath && (fileNameParam || filePath)) {
-      const searchName = fileNameParam || (filePath ? path.basename(filePath) : '');
-      if (searchName) {
-        const home = os.homedir();
-        const searchDirs = [
-          STORAGE_DIR,
-          process.cwd(),
-          path.join(process.cwd(), 'public'),
-          path.join(home, 'Downloads'),
-          path.join(home, 'Desktop'),
-          path.join(home, 'Documents'),
-        ];
-
-        for (const dir of searchDirs) {
-          if (fs.existsSync(dir)) {
-            const direct = path.join(dir, searchName);
-            if (fs.existsSync(direct)) {
-              targetPath = direct;
-              break;
-            }
-          }
-        }
-      }
-    }
-
-    if (!targetPath || !fs.existsSync(targetPath)) {
+    if (!targetPath) {
       return NextResponse.json(
-        { error: `找不到本機暫存檔案: ${fileId || filePath || fileNameParam}` },
+        { error: `找不到本機暫存檔案: ${fileId || fileNameParam || 'unknown'}` },
         { status: 404 }
       );
     }
@@ -129,43 +117,60 @@ export async function POST(req: NextRequest) {
       const formData = await req.formData();
       const file = formData.get('file') as File | null;
       fileId = (formData.get('id') as string) || '';
-      
+
       if (!file) {
         return NextResponse.json({ error: '未提供檔案' }, { status: 400 });
       }
 
-      fileName = file.name;
+      if (file.size > MAX_PDF_SIZE_BYTES) {
+        return NextResponse.json({ error: 'PDF 檔案大小超過 100 MB 上限' }, { status: 413 });
+      }
+
+      fileName = path.basename(file.name || 'paper.pdf');
       const arrayBuffer = await file.arrayBuffer();
       fileBuffer = Buffer.from(arrayBuffer);
     } else {
-      // JSON with base64Data
+      // JSON with base64Data only (never read arbitrary server paths)
       const body = await req.json();
-      fileId = body.id || '';
-      fileName = body.name || body.fileName || 'paper.pdf';
+      fileId = typeof body.id === 'string' ? body.id : '';
+      fileName = path.basename(
+        typeof body.name === 'string'
+          ? body.name
+          : typeof body.fileName === 'string'
+            ? body.fileName
+            : 'paper.pdf'
+      );
 
-      if (body.base64Data) {
+      if (typeof body.base64Data === 'string' && body.base64Data.length > 0) {
         fileBuffer = Buffer.from(body.base64Data, 'base64');
-      } else if (body.filePath) {
-        const resolved = path.isAbsolute(body.filePath)
-          ? body.filePath
-          : path.resolve(process.cwd(), body.filePath);
-
-        if (fs.existsSync(resolved)) {
-          fileBuffer = fs.readFileSync(resolved);
-        }
       }
     }
 
-    if (!fileBuffer) {
+    if (!fileBuffer || fileBuffer.length === 0) {
       return NextResponse.json({ error: '檔案內容為空' }, { status: 400 });
+    }
+
+    if (fileBuffer.length > MAX_PDF_SIZE_BYTES) {
+      return NextResponse.json({ error: 'PDF 檔案大小超過 100 MB 上限' }, { status: 413 });
+    }
+
+    if (!isPdfBuffer(fileBuffer)) {
+      return NextResponse.json({ error: '無效的 PDF 檔案格式' }, { status: 400 });
     }
 
     if (!fileId) {
       fileId = `doc-${fileName}-${fileBuffer.length}`;
     }
 
-    const sanitizedId = fileId.replace(/[^a-zA-Z0-9_\-\.]/g, '_');
-    const targetFilePath = path.join(STORAGE_DIR, `${sanitizedId}.pdf`);
+    const sanitizedId = sanitizeFileId(fileId);
+    const targetFileName = sanitizedId.toLowerCase().endsWith('.pdf')
+      ? sanitizedId
+      : `${sanitizedId}.pdf`;
+    const targetFilePath = path.join(STORAGE_DIR, targetFileName);
+
+    if (!isPathInsideDir(targetFilePath, STORAGE_DIR)) {
+      return NextResponse.json({ error: '無效的檔案識別碼' }, { status: 400 });
+    }
 
     // Write file to local project storage
     fs.writeFileSync(targetFilePath, fileBuffer);
@@ -201,26 +206,27 @@ export async function DELETE(req: NextRequest) {
     let deleted = false;
 
     if (fileId) {
-      const sanitizedId = fileId.replace(/[^a-zA-Z0-9_\-\.]/g, '_');
-      const targetWithExt = path.join(STORAGE_DIR, `${sanitizedId}.pdf`);
-      const targetRaw = path.join(STORAGE_DIR, sanitizedId);
+      const sanitizedId = sanitizeFileId(fileId);
+      const candidates = [
+        path.join(STORAGE_DIR, `${sanitizedId}.pdf`),
+        path.join(STORAGE_DIR, sanitizedId),
+      ];
 
-      if (fs.existsSync(targetWithExt)) {
-        fs.unlinkSync(targetWithExt);
-        deleted = true;
-      }
-      if (fs.existsSync(targetRaw)) {
-        fs.unlinkSync(targetRaw);
-        deleted = true;
+      for (const candidate of candidates) {
+        const safePath = resolveSafeStoragePdf(candidate);
+        if (safePath) {
+          fs.unlinkSync(safePath);
+          deleted = true;
+        }
       }
     }
 
-    if (filePath && fs.existsSync(filePath)) {
-      // Only delete if it's inside the STORAGE_DIR to avoid deleting user's primary files
+    if (filePath) {
+      // Only delete if it strictly resides inside STORAGE_DIR and is a PDF file
       const normalizedTarget = path.resolve(filePath);
-      const normalizedStorage = path.resolve(STORAGE_DIR);
-      if (normalizedTarget.startsWith(normalizedStorage)) {
-        fs.unlinkSync(normalizedTarget);
+      const safePath = resolveSafeStoragePdf(normalizedTarget);
+      if (safePath) {
+        fs.unlinkSync(safePath);
         deleted = true;
       }
     }

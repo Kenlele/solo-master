@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import http from 'http';
 
@@ -22,27 +23,35 @@ for (let i = 0; i < args.length; i++) {
   }
 }
 
-import os from 'os';
-import { execSync } from 'child_process';
+const AI_AGENT_MAP = {
+  antigravity: 'Antigravity Agent',
+  claude: 'Claude Code',
+  'claude-code': 'Claude Code',
+  cursor: 'Cursor Agent',
+  windsurf: 'Windsurf Agent',
+  copilot: 'GitHub Copilot',
+  'github-copilot': 'GitHub Copilot',
+  gemini: 'Gemini Agent',
+  cline: 'Cline Agent',
+  'roo-code': 'Roo Code',
+  roo: 'Roo Code',
+  aider: 'Aider',
+  goose: 'Goose Agent',
+};
 
 function detectAgentName(cliAgentArg) {
   if (cliAgentArg) return cliAgentArg;
   if (process.env.AGENT_NAME) return process.env.AGENT_NAME;
   if (process.env.AI_AGENT) {
     const raw = process.env.AI_AGENT.toLowerCase();
-    if (raw === 'antigravity') return 'Antigravity Agent';
-    if (raw === 'claude' || raw === 'claude-code') return 'Claude Code';
-    if (raw === 'cursor') return 'Cursor Agent';
-    if (raw === 'windsurf') return 'Windsurf Agent';
-    if (raw === 'copilot' || raw === 'github-copilot') return 'GitHub Copilot';
-    if (raw === 'gemini') return 'Gemini Agent';
-    if (raw === 'cline') return 'Cline Agent';
-    if (raw === 'roo-code' || raw === 'roo') return 'Roo Code';
-    if (raw === 'aider') return 'Aider';
-    if (raw === 'goose') return 'Goose Agent';
-    return `${raw.charAt(0).toUpperCase() + raw.slice(1)} Agent`;
+    return AI_AGENT_MAP[raw] || `${raw.charAt(0).toUpperCase() + raw.slice(1)} Agent`;
   }
-  if (process.env.ANTIGRAVITY_AGENT || process.env.ANTIGRAVITY_CONVERSATION_ID || process.env.ANTIGRAVITY_LS_ADDRESS || process.env.ANTIGRAVITY_AGENTAPI_EXE) {
+  if (
+    process.env.ANTIGRAVITY_AGENT ||
+    process.env.ANTIGRAVITY_CONVERSATION_ID ||
+    process.env.ANTIGRAVITY_LS_ADDRESS ||
+    process.env.ANTIGRAVITY_AGENTAPI_EXE
+  ) {
     return 'Antigravity Agent';
   }
   if (process.env.CLAUDE_CODE || process.env.CLAUDE_CODE_SSE_PORT || process.env.CLAUDE_ENTRYPOINT) {
@@ -73,22 +82,14 @@ function detectAgentName(cliAgentArg) {
     return 'Goose Agent';
   }
 
-  // Check active running processes
-  try {
-    const ps = execSync('ps -ax -o comm=', { encoding: 'utf-8', timeout: 500 });
-    if (/agy|antigravity/i.test(ps)) return 'Antigravity Agent';
-    if (/claude/i.test(ps)) return 'Claude Code';
-    if (/cursor/i.test(ps)) return 'Cursor Agent';
-    if (/windsurf/i.test(ps)) return 'Windsurf Agent';
-    if (/goose/i.test(ps)) return 'Goose Agent';
-    if (/aider/i.test(ps)) return 'Aider';
-  } catch {}
-
-  // Check workspace & home directory markers
   try {
     const home = os.homedir();
     const cwd = process.cwd();
-    if (fs.existsSync(path.join(cwd, '.agent')) || fs.existsSync(path.join(home, '.gemini', 'antigravity-cli')) || fs.existsSync(path.join(home, '.local', 'bin', 'agy'))) {
+    if (
+      fs.existsSync(path.join(cwd, '.agent')) ||
+      fs.existsSync(path.join(home, '.gemini', 'antigravity-cli')) ||
+      fs.existsSync(path.join(home, '.local', 'bin', 'agy'))
+    ) {
       return 'Antigravity Agent';
     }
     if (fs.existsSync(path.join(cwd, '.claude')) || fs.existsSync(path.join(home, '.claude'))) {
@@ -97,12 +98,25 @@ function detectAgentName(cliAgentArg) {
     if (fs.existsSync(path.join(cwd, '.cursor')) || fs.existsSync(path.join(home, '.cursor'))) {
       return 'Cursor Agent';
     }
-    if (fs.existsSync(path.join(cwd, '.windsurf')) || fs.existsSync(path.join(home, '.codeium', 'windsurf'))) {
+    if (
+      fs.existsSync(path.join(cwd, '.windsurf')) ||
+      fs.existsSync(path.join(home, '.codeium', 'windsurf'))
+    ) {
       return 'Windsurf Agent';
     }
-  } catch {}
+  } catch {
+    // ignore
+  }
 
   return 'Antigravity Agent';
+}
+
+function expandHomePath(inputPath) {
+  if (inputPath === '~') return os.homedir();
+  if (inputPath.startsWith('~/') || inputPath.startsWith('~\\')) {
+    return path.join(os.homedir(), inputPath.slice(2));
+  }
+  return inputPath;
 }
 
 if (!targetFile) {
@@ -123,9 +137,10 @@ if (!targetFile) {
   process.exit(0);
 }
 
-const resolvedPath = path.isAbsolute(targetFile)
-  ? targetFile
-  : path.resolve(process.cwd(), targetFile);
+const expandedTarget = expandHomePath(targetFile);
+const resolvedPath = path.isAbsolute(expandedTarget)
+  ? expandedTarget
+  : path.resolve(process.cwd(), expandedTarget);
 
 if (!fs.existsSync(resolvedPath)) {
   console.error(`\x1b[31m❌ 錯誤: 找不到 PDF 檔案: ${resolvedPath}\x1b[0m`);
@@ -174,10 +189,16 @@ const req = http.request(
         if (res.statusCode === 200 && json.success) {
           console.log(`\x1b[32m✨ 成功！已在當前 Web 閱讀器中開啟: ${fileName}\x1b[0m`);
         } else {
-          console.error(`\x1b[31m❌ 推送失敗: ${json.error || data}\x1b[0m`);
+          console.error(`\x1b[31m❌ 推送失敗 (HTTP ${res.statusCode}): ${json.error || data}\x1b[0m`);
+          process.exitCode = 1;
         }
       } catch {
-        console.log(`\x1b[32m✨ 已發送指令至 Web 閱讀器\x1b[0m`);
+        if (res.statusCode === 200) {
+          console.log(`\x1b[32m✨ 已發送指令至 Web 閱讀器\x1b[0m`);
+        } else {
+          console.error(`\x1b[31m❌ 推送失敗 (HTTP ${res.statusCode}): ${data}\x1b[0m`);
+          process.exitCode = 1;
+        }
       }
     });
   }
@@ -186,6 +207,7 @@ const req = http.request(
 req.on('error', (e) => {
   console.error(`\x1b[31m❌ 連線至 Web 服務失敗: ${e.message}\x1b[0m`);
   console.log(`\x1b[33m💡 請確認是否已在終端機執行: npm run dev\x1b[0m`);
+  process.exitCode = 1;
 });
 
 req.write(postData);

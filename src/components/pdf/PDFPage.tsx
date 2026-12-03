@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import { Highlighter } from 'lucide-react';
 import { useReaderStore } from '@/store/useReaderStore';
 import { DrawStroke, DrawPoint } from '@/types/reader';
+import { distToSegment } from '@/lib/geometry';
 
 interface PDFPageProps {
   pageNumber: number;
@@ -12,15 +13,6 @@ interface PDFPageProps {
   renderPage: (pageNumber: number, canvas: HTMLCanvasElement, scale: number, rotation: number) => Promise<void>;
   extractPageText: (pageNumber: number) => Promise<string>;
   onVisible?: (pageNumber: number) => void;
-}
-
-// Distance from point (px, py) to line segment (x1, y1) - (x2, y2)
-function distToSegment(px: number, py: number, x1: number, y1: number, x2: number, y2: number) {
-  const l2 = (x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1);
-  if (l2 === 0) return Math.hypot(px - x1, py - y1);
-  let t = ((px - x1) * (x2 - x1) + (py - y1) * (y2 - y1)) / l2;
-  t = Math.max(0, Math.min(1, t));
-  return Math.hypot(px - (x1 + t * (x2 - x1)), py - (y1 + t * (y2 - y1)));
 }
 
 export function PDFPage({
@@ -38,6 +30,7 @@ export function PDFPage({
   const [isRendering, setIsRendering] = useState(true);
   const [hasRendered, setHasRendered] = useState(false);
   const [inView, setInView] = useState(false);
+  const [renderedSize, setRenderedSize] = useState<{ width: number; height: number } | null>(null);
 
   // Drawing state
   const isDrawingRef = useRef(false);
@@ -58,56 +51,81 @@ export function PDFPage({
   const isDrawingMode = activeDrawingTool === 'highlighter' || activeDrawingTool === 'pen';
   const isEraserMode = activeDrawingTool === 'eraser';
 
-  // Saved strokes for this page
-  const pageStrokes = (file && annotations[file.id]?.[pageNumber]) || [];
+  // Saved strokes for this page (memoized to stabilize hooks)
+  const pageStrokes = useMemo(
+    () => (file && annotations[file.id]?.[pageNumber]) || [],
+    [file, annotations, pageNumber]
+  );
 
-  // Redraw annotation strokes onto overlay canvas (completely isolated from base PDF render)
-  const redrawAnnotations = useCallback(() => {
-    const canvas = annotationCanvasRef.current;
-    if (!canvas) return;
-
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-    const width = canvas.width / dpr;
-    const height = canvas.height / dpr;
-
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    if (pageStrokes.length === 0) return;
-
-    ctx.save();
-    ctx.scale(dpr, dpr);
-
-    pageStrokes.forEach((stroke) => {
-      if (stroke.points.length === 0) return;
+  // Draw a single stroke onto a 2D context (already scaled by DPR)
+  const drawStrokePath = useCallback(
+    (
+      ctx: CanvasRenderingContext2D,
+      points: DrawPoint[],
+      color: string,
+      size: number,
+      width: number,
+      height: number
+    ) => {
+      if (points.length === 0) return;
 
       ctx.beginPath();
-      ctx.strokeStyle = stroke.color;
-      ctx.lineWidth = stroke.size * scale;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = size * scale;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.globalCompositeOperation = 'source-over';
 
-      const firstPoint = stroke.points[0];
+      const firstPoint = points[0];
       ctx.moveTo(firstPoint.x * width, firstPoint.y * height);
 
-      if (stroke.points.length === 1) {
+      if (points.length === 1) {
         ctx.lineTo(firstPoint.x * width + 0.1, firstPoint.y * height + 0.1);
       } else {
-        for (let i = 1; i < stroke.points.length; i++) {
-          const pt = stroke.points[i];
+        for (let i = 1; i < points.length; i++) {
+          const pt = points[i];
           ctx.lineTo(pt.x * width, pt.y * height);
         }
       }
 
       ctx.stroke();
-    });
+    },
+    [scale]
+  );
 
-    ctx.restore();
-  }, [pageStrokes, scale]);
+  // Redraw saved strokes (+ optional active in-progress stroke) cleanly without opacity stacking
+  const redrawAnnotations = useCallback(
+    (activeStrokePoints?: DrawPoint[]) => {
+      const canvas = annotationCanvasRef.current;
+      if (!canvas || canvas.width === 0 || canvas.height === 0) return;
 
-  // Viewport Intersection Observer
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+
+      const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+      const width = canvas.width / dpr;
+      const height = canvas.height / dpr;
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (pageStrokes.length === 0 && (!activeStrokePoints || activeStrokePoints.length === 0)) return;
+
+      ctx.save();
+      ctx.scale(dpr, dpr);
+
+      pageStrokes.forEach((stroke) => {
+        drawStrokePath(ctx, stroke.points, stroke.color, stroke.size, width, height);
+      });
+
+      if (activeStrokePoints && activeStrokePoints.length > 0) {
+        drawStrokePath(ctx, activeStrokePoints, activeStrokeColor, activeStrokeSize, width, height);
+      }
+
+      ctx.restore();
+    },
+    [pageStrokes, drawStrokePath, activeStrokeColor, activeStrokeSize]
+  );
+
+  // Viewport Intersection Observer (lazy render + release offscreen canvas buffers to prevent OOM)
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
@@ -120,12 +138,15 @@ export function PDFPage({
             if (entry.intersectionRatio > 0.45) {
               onVisible?.(pageNumber);
             }
+          } else {
+            setInView(false);
+            setHasRendered(false);
           }
         });
       },
       {
-        threshold: [0.1, 0.5, 0.8],
-        rootMargin: '250px 0px',
+        threshold: [0, 0.1, 0.5, 0.8],
+        rootMargin: '800px 0px',
       }
     );
 
@@ -133,12 +154,24 @@ export function PDFPage({
     return () => observer.disconnect();
   }, [pageNumber, onVisible]);
 
-  // Render PDF base canvas - ONLY depends on scale, rotation, inView, and pageNumber
+  // Render PDF base canvas when in view, and release canvas memory when far offscreen
   useEffect(() => {
     let isCancelled = false;
 
+    if (!inView) {
+      if (pdfCanvasRef.current) {
+        pdfCanvasRef.current.width = 0;
+        pdfCanvasRef.current.height = 0;
+      }
+      if (annotationCanvasRef.current) {
+        annotationCanvasRef.current.width = 0;
+        annotationCanvasRef.current.height = 0;
+      }
+      return;
+    }
+
     async function doRender() {
-      if (!pdfCanvasRef.current || !inView) return;
+      if (!pdfCanvasRef.current) return;
       setIsRendering(true);
 
       try {
@@ -156,6 +189,12 @@ export function PDFPage({
             annoCanvas.height = baseCanvas.height;
             annoCanvas.style.width = baseCanvas.style.width;
             annoCanvas.style.height = baseCanvas.style.height;
+
+            const cssW = parseInt(baseCanvas.style.width, 10);
+            const cssH = parseInt(baseCanvas.style.height, 10);
+            if (cssW > 0 && cssH > 0) {
+              setRenderedSize({ width: cssW, height: cssH });
+            }
           }
         }
       } catch {
@@ -254,26 +293,7 @@ export function PDFPage({
 
     isDrawingRef.current = true;
     currentStrokeRef.current = [pt];
-
-    const canvas = annotationCanvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-    const width = canvas.width / dpr;
-    const height = canvas.height / dpr;
-
-    ctx.save();
-    ctx.scale(dpr, dpr);
-    ctx.beginPath();
-    ctx.strokeStyle = activeStrokeColor;
-    ctx.lineWidth = activeStrokeSize * scale;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.globalCompositeOperation = 'source-over';
-
-    ctx.moveTo(pt.x * width, pt.y * height);
+    redrawAnnotations(currentStrokeRef.current);
   };
 
   // Move Drawing / Erasing
@@ -289,18 +309,7 @@ export function PDFPage({
 
     if (!isDrawingMode) return;
     currentStrokeRef.current.push(pt);
-
-    const canvas = annotationCanvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-    const width = canvas.width / dpr;
-    const height = canvas.height / dpr;
-
-    ctx.lineTo(pt.x * width, pt.y * height);
-    ctx.stroke();
+    redrawAnnotations(currentStrokeRef.current);
   };
 
   // End Drawing
@@ -309,12 +318,6 @@ export function PDFPage({
     isDrawingRef.current = false;
 
     if (isEraserMode) return;
-
-    const canvas = annotationCanvasRef.current;
-    if (canvas) {
-      const ctx = canvas.getContext('2d');
-      ctx?.restore();
-    }
 
     if (currentStrokeRef.current.length > 0) {
       const newStroke: DrawStroke = {
@@ -340,8 +343,8 @@ export function PDFPage({
           : 'border-zinc-200 hover:border-zinc-300'
       }`}
       style={{
-        minHeight: hasRendered ? undefined : `${650 * scale}px`,
-        minWidth: hasRendered ? undefined : `${480 * scale}px`,
+        minHeight: hasRendered ? undefined : `${renderedSize?.height ?? 650 * scale}px`,
+        minWidth: hasRendered ? undefined : `${renderedSize?.width ?? 480 * scale}px`,
       }}
     >
       {/* Top Left Page Badge */}

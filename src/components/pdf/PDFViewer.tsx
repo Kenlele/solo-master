@@ -49,10 +49,11 @@ export function PDFViewer() {
 
   // Scroll to target page when new file is loaded (restores last read page)
   useEffect(() => {
-    if (file && scrollContainerRef.current) {
-      if (currentPage > 1) {
+    if (file?.id && scrollContainerRef.current) {
+      const targetPage = useReaderStore.getState().currentPage;
+      if (targetPage > 1) {
         const timer = setTimeout(() => {
-          const pageEl = document.getElementById(`pdf-page-${currentPage}`);
+          const pageEl = document.getElementById(`pdf-page-${targetPage}`);
           if (pageEl) {
             pageEl.scrollIntoView({ behavior: 'auto', block: 'start' });
           }
@@ -72,11 +73,14 @@ export function PDFViewer() {
     }
   }, []);
 
-  const handlePageChange = (newPage: number) => {
-    if (newPage < 1 || newPage > totalPages) return;
-    setCurrentPage(newPage);
-    scrollToPage(newPage);
-  };
+  const handlePageChange = useCallback(
+    (newPage: number) => {
+      if (newPage < 1 || newPage > totalPages) return;
+      setCurrentPage(newPage);
+      scrollToPage(newPage);
+    },
+    [totalPages, setCurrentPage, scrollToPage]
+  );
 
   // Keyboard shortcuts (including Ctrl+Z for undo)
   useEffect(() => {
@@ -101,7 +105,7 @@ export function PDFViewer() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [currentPage, totalPages, setScale, undoStroke]);
+  }, [currentPage, handlePageChange, setScale, undoStroke]);
 
   if (!file) {
     return <DropZone onFileSelect={(f) => loadPdf(f)} />;

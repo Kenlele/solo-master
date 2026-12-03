@@ -3,10 +3,12 @@
 import React, { useEffect, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { 
-  RotateCw, 
-  Copy, 
-  Check, 
+import remarkMath from 'remark-math';
+import rehypeKatex from 'rehype-katex';
+import {
+  RotateCw,
+  Copy,
+  Check,
   AlertCircle,
   Sparkles,
   Zap,
@@ -14,10 +16,9 @@ import {
   X,
   Languages,
   ArrowLeft,
-  Settings,
   Sliders,
   RotateCcw,
-  Bot
+  Bot,
 } from 'lucide-react';
 import { useReaderStore, DEFAULT_SYSTEM_PROMPT } from '@/store/useReaderStore';
 import { useAgentStream } from '@/hooks/useAgentStream';
@@ -84,7 +85,7 @@ export function TranslationView() {
     // Re-trigger translation with new prompt & settings
     setTimeout(() => {
       if (isCustomActive && customResult.original) {
-        handleCustomSubmit();
+        runCustomTranslation(customResult.original);
       } else if (currentText) {
         translatePage(currentPage, currentText, true);
       }
@@ -95,32 +96,32 @@ export function TranslationView() {
     setTempPrompt(DEFAULT_SYSTEM_PROMPT);
   };
 
+  const currentTranslationStatus = currentTranslation?.status;
+
   // Auto trigger page translation on page change if text is available (only in default page mode)
   useEffect(() => {
     if (
       !isCustomActive &&
       currentText &&
-      (!currentTranslation || currentTranslation.status === 'idle')
+      (!currentTranslationStatus || currentTranslationStatus === 'idle')
     ) {
       translatePage(currentPage, currentText);
     }
-  }, [isCustomActive, currentPage, currentText, currentTranslation?.status, translatePage]);
+  }, [isCustomActive, currentPage, currentText, currentTranslationStatus, translatePage]);
 
-  // Handle Custom Translation Submission
-  const handleCustomSubmit = (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    const textToTranslate = customInput.trim();
-    if (!textToTranslate) return;
+  const runCustomTranslation = (textToTranslate: string) => {
+    const trimmed = textToTranslate.trim();
+    if (!trimmed) return;
 
     setIsCustomActive(true);
     setCustomResult({
-      original: textToTranslate,
+      original: trimmed,
       markdown: '',
       status: 'translating',
     });
 
     translateCustomText(
-      textToTranslate,
+      trimmed,
       (chunk) => {
         setCustomResult((prev) => ({
           ...prev,
@@ -138,6 +139,12 @@ export function TranslationView() {
         setCustomResult((prev) => ({ ...prev, status: 'error', error: errMsg }));
       }
     );
+  };
+
+  // Handle Custom Translation Submission
+  const handleCustomSubmit = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    runCustomTranslation(customInput);
   };
 
   // Exit Custom Mode and Return to Current Page Translation
@@ -161,7 +168,7 @@ export function TranslationView() {
 
   const handleRetry = () => {
     if (isCustomActive && customResult.original) {
-      handleCustomSubmit();
+      runCustomTranslation(customResult.original);
     } else if (currentText) {
       translatePage(currentPage, currentText, true);
     }
@@ -335,7 +342,7 @@ export function TranslationView() {
             </div>
           ) : hasContent ? (
             <div className="prose prose-zinc max-w-none text-zinc-800 text-sm leading-relaxed select-text space-y-4">
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>
+              <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex]}>
                 {activeMarkdown}
               </ReactMarkdown>
 
@@ -513,6 +520,9 @@ export function TranslationView() {
                           placeholder="sk-..."
                           className="w-full p-2 text-xs rounded-lg border border-zinc-200 bg-white focus:outline-none focus:border-zinc-500 font-mono"
                         />
+                        <p className="mt-1 text-[10px] text-zinc-400">
+                          基於安全考量，API Key 僅暫存於記憶體中（不會寫入 localStorage）。若需長期使用，建議設定於專案 <code className="font-mono">.env.local</code>。
+                        </p>
                       </div>
                     )}
                   </div>

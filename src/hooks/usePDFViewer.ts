@@ -15,7 +15,8 @@ async function getPdfjsLib() {
   if (!pdfjsLibPromise) {
     pdfjsLibPromise = import('pdfjs-dist').then((pdfjs) => {
       if (!pdfjs.GlobalWorkerOptions.workerSrc) {
-        pdfjs.GlobalWorkerOptions.workerSrc = `https://unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
+        // Use locally hosted worker to support offline environments and avoid CDN failures
+        pdfjs.GlobalWorkerOptions.workerSrc = '/pdf.worker.min.mjs';
       }
       return pdfjs;
     });
@@ -39,7 +40,13 @@ export function usePDFViewer() {
    * Load PDF from File, ArrayBuffer, or URL with local filePath support & auto local folder caching
    */
   const loadPdf = useCallback(
-    async (source: File | ArrayBuffer | string, customName?: string, customFilePath?: string, customDocId?: string) => {
+    async (
+      source: File | ArrayBuffer | string,
+      customName?: string,
+      customFilePath?: string,
+      customDocId?: string,
+      options?: { skipServerUpload?: boolean }
+    ) => {
       setIsLoading(true);
       setError(null);
 
@@ -128,29 +135,31 @@ export function usePDFViewer() {
             cMapPacked: true,
           });
 
-          // Upload/copy arrayBuffer to server storage
-          try {
-            const blob = new Blob([bufferForStorage], { type: 'application/pdf' });
-            const formData = new FormData();
-            formData.append('file', blob, fileName);
-            formData.append('id', docId);
-            fetch('/api/agent/file', {
-              method: 'POST',
-              body: formData,
-            }).then(async (res) => {
-              if (res.ok) {
-                const data = await res.json();
-                if (data.storagePath) {
-                  resolvedFilePath = data.storagePath;
-                  useReaderStore.getState().addOrUpdateHistory({
-                    id: docId,
-                    name: fileName,
-                    filePath: data.storagePath,
-                  });
+          // Upload/copy arrayBuffer to server storage unless already sourced from server
+          if (!options?.skipServerUpload) {
+            try {
+              const blob = new Blob([bufferForStorage], { type: 'application/pdf' });
+              const formData = new FormData();
+              formData.append('file', blob, fileName);
+              formData.append('id', docId);
+              fetch('/api/agent/file', {
+                method: 'POST',
+                body: formData,
+              }).then(async (res) => {
+                if (res.ok) {
+                  const data = await res.json();
+                  if (data.storagePath) {
+                    resolvedFilePath = data.storagePath;
+                    useReaderStore.getState().addOrUpdateHistory({
+                      id: docId,
+                      name: fileName,
+                      filePath: data.storagePath,
+                    });
+                  }
                 }
-              }
-            }).catch(() => {});
-          } catch {}
+              }).catch(() => {});
+            } catch {}
+          }
 
         } else {
           // Remote URL or local API URL
@@ -287,13 +296,14 @@ export function usePDFViewer() {
   );
 
   useEffect(() => {
+    const tasks = renderTasksRef.current;
     return () => {
-      renderTasksRef.current.forEach((task) => {
+      tasks.forEach((task) => {
         try {
           task.cancel();
         } catch {}
       });
-      renderTasksRef.current.clear();
+      tasks.clear();
     };
   }, []);
 

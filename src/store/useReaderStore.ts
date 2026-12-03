@@ -278,9 +278,14 @@ export const useReaderStore = create<ReaderState>()(
         }
       }),
 
-      removeHistoryItem: (id: string) => set((state) => ({
-        history: state.history.filter((h) => h.id !== id),
-      })),
+      removeHistoryItem: (id: string) => set((state) => {
+        const nextAnnotations = { ...state.annotations };
+        delete nextAnnotations[id];
+        return {
+          history: state.history.filter((h) => h.id !== id),
+          annotations: nextAnnotations,
+        };
+      }),
 
       // Cache Actions
       setExtractedPageText: (pageNumber: number, text: string) => set((state) => ({
@@ -344,13 +349,33 @@ export const useReaderStore = create<ReaderState>()(
     }),
     {
       name: 'open-paper-reader-storage-v5',
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => {
+        if (
+          typeof window !== 'undefined' &&
+          window.localStorage &&
+          typeof window.localStorage.setItem === 'function'
+        ) {
+          return window.localStorage;
+        }
+        return {
+          getItem: () => null,
+          setItem: () => {},
+          removeItem: () => {},
+        };
+      }),
       partialize: (state) => ({
         splitRatio: state.splitRatio,
         history: state.history,
         annotations: state.annotations,
         isLeftSidebarOpen: state.isLeftSidebarOpen,
-        translationSettings: state.translationSettings,
+        // Never persist plaintext API keys into localStorage
+        translationSettings: {
+          systemPrompt: state.translationSettings.systemPrompt,
+          provider: state.translationSettings.provider,
+          apiEndpoint: state.translationSettings.apiEndpoint,
+          modelName: state.translationSettings.modelName,
+          apiKey: '',
+        },
       }),
     }
   )

@@ -77,7 +77,9 @@ export function LeftSidebar() {
         const arrayBuffer = await res.arrayBuffer();
         const serverPath = res.headers.get('X-File-Path');
         const resolvedPath = serverPath ? decodeURIComponent(serverPath) : item.filePath;
-        await loadPdf(arrayBuffer, item.name, resolvedPath, item.id);
+        await loadPdf(arrayBuffer, item.name, resolvedPath, item.id, {
+          skipServerUpload: true,
+        });
         setLoadingDocId(null);
         return;
       }
