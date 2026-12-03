@@ -4,6 +4,7 @@ import { useState, useCallback, useRef, useEffect } from 'react';
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist';
 import { useReaderStore } from '@/store/useReaderStore';
 import { savePdfToStorage } from '@/lib/pdfCache';
+import { extractStructuredTextFromPdfItems, type PdfTextItemLike } from '@/lib/pdfLayout';
 
 let pdfjsLibPromise: Promise<typeof import('pdfjs-dist')> | null = null;
 let activePdfDoc: PDFDocumentProxy | null = null;
@@ -209,27 +210,10 @@ export function usePDFViewer() {
       try {
         const page: PDFPageProxy = await activePdfDoc.getPage(pageNumber);
         const textContent = await page.getTextContent();
-        const items = textContent.items as Array<{ str?: string; transform?: number[] }>;
+        const items = textContent.items as PdfTextItemLike[];
         if (!items || items.length === 0) return '';
 
-        let pageText = '';
-        let lastY: number | null = null;
-
-        for (const item of items) {
-          if (typeof item.str !== 'string') continue;
-          const currentY = item.transform ? item.transform[5] : null;
-
-          if (lastY !== null && currentY !== null && Math.abs(currentY - lastY) > 8) {
-            pageText += '\n';
-          } else if (pageText.length > 0 && !pageText.endsWith(' ') && !pageText.endsWith('\n')) {
-            pageText += ' ';
-          }
-
-          pageText += item.str;
-          lastY = currentY;
-        }
-
-        const cleanText = pageText.replace(/[\r\n]{3,}/g, '\n\n').trim();
+        const cleanText = extractStructuredTextFromPdfItems(items);
         setExtractedPageText(pageNumber, cleanText);
         return cleanText;
       } catch {

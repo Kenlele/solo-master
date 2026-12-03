@@ -2,8 +2,10 @@ import { NextRequest } from 'next/server';
 import { validateLlmEndpoint } from '@/lib/security';
 import {
   formatSectionHeading,
+  isMarkdownTableBlock,
   preprocessAcademicText,
   refineAcademicTerminology,
+  translateMarkdownTableBlock,
 } from '@/lib/translation';
 
 export const runtime = 'nodejs';
@@ -93,21 +95,36 @@ async function translateBlock(text: string): Promise<string> {
 }
 
 /**
- * Split long paragraphs into <=600 char chunks preserving sentence boundaries.
+ * Split long paragraphs into <=500 char chunks preserving sentence/line boundaries
+ * so GET-based translation endpoints never hit HTTP 414 URI Too Long.
  */
 function splitParagraphIntoChunks(paragraph: string): string[] {
-  if (paragraph.length <= 1000) return [paragraph];
+  const MAX_CHUNK = 500;
+  if (paragraph.length <= MAX_CHUNK) return [paragraph];
 
-  const sentences = paragraph.match(/[^.!?]+[.!?]+(\s|$)/g) || [paragraph];
+  const segments = paragraph.match(/[^.!?。！？\n]+[.!?。！？\n]+(\s|$)|[^.!?。！？\n]+$/g) || [paragraph];
   const chunks: string[] = [];
   let current = '';
 
-  for (const sentence of sentences) {
-    if ((current + sentence).length > 600 && current.trim()) {
+  const pushOversized = (seg: string) => {
+    for (let i = 0; i < seg.length; i += MAX_CHUNK) {
+      const slice = seg.slice(i, i + MAX_CHUNK).trim();
+      if (slice) chunks.push(slice);
+    }
+  };
+
+  for (const segment of segments) {
+    if (segment.length > MAX_CHUNK) {
+      if (current.trim()) {
+        chunks.push(current.trim());
+        current = '';
+      }
+      pushOversized(segment);
+    } else if ((current + segment).length > MAX_CHUNK && current.trim()) {
       chunks.push(current.trim());
-      current = sentence;
+      current = segment;
     } else {
-      current += sentence;
+      current += segment;
     }
   }
 
@@ -118,11 +135,11 @@ function splitParagraphIntoChunks(paragraph: string): string[] {
   return chunks;
 }
 
-const DEFAULT_PROMPT = `你是一位頂尖專業的電腦科學與 AI 學術論文翻譯專家。請將輸入的學術論文英文內容精確、通順地翻譯為流暢嚴謹的台灣繁體中文。
+const DEFAULT_PROMPT = `你是一位頂尖專業的文件與學術論文翻譯專家。請將輸入的英文內容精確、通順地翻譯為流暢嚴謹的台灣繁體中文。
 要求：
-1. 【純翻譯】：100% 忠實對照原文逐段翻譯，嚴禁輸出任何結論、心得、額外解讀或摘要。
-2. 【專有名詞】：專業名詞請附帶英文對照（例如：自注意力機制 Self-Attention、多頭注意力機制 Multi-Head Attention、殘差連接 Residual Connection、位置編碼 Positional Encoding）。
-3. 【排版與公式】：完整保留數學符號、代號（如 $W_Q$、$\\text{Softmax}$）與原始段落結構。`;
+1. 【純翻譯】：100% 忠實對照原文逐段／逐格翻譯，嚴禁輸出任何結論、心得、額外解讀或摘要。
+2. 【嚴格保留排版】：完整保留原始 Markdown 表格（| ... |）、清單項目、標題層級、數學公式（如 $W_Q$、$\\text{Softmax}$）、日期、Email 與專有編號，不可合併或打亂欄位。
+3. 【專有名詞】：專業術語請視需要附帶英文對照，公司名／人名／代碼維持原貌。`;
 
 /**
  * POST /api/agent/stream
@@ -275,7 +292,7 @@ export async function POST(req: NextRequest) {
           }
 
           if (!isCustom && pageNumber > 0) {
-            enqueueChunk(controller, `### 📄 第 ${pageNumber} 頁 學術繁體中文對照翻譯\n\n`);
+            enqueueChunk(controller, `### 📄 第 ${pageNumber} 頁 繁體中文對照翻譯\n\n`);
           }
 
           const rawParagraphs = cleaned
@@ -286,9 +303,34 @@ export async function POST(req: NextRequest) {
           for (const paragraph of rawParagraphs) {
             if (req.signal.aborted) break;
 
+            // Preserve Markdown table structure cell-by-cell
+            if (isMarkdownTableBlock(paragraph)) {
+              const translatedTable = await translateMarkdownTableBlock(paragraph, translateBlock);
+              if (translatedTable) {
+                enqueueChunk(controller, `${translatedTable}\n\n`);
+              }
+              continue;
+            }
+
             const recognizedHeader = formatSectionHeading(paragraph);
             if (recognizedHeader) {
               enqueueChunk(controller, `#### 📌 ${recognizedHeader}\n\n`);
+              continue;
+            }
+
+            // Preserve multi-line bullet/list items line-by-line
+            const lines = paragraph.split('\n');
+            if (lines.length > 1 && lines.some((l) => /^\s*([-*•]|\d+[.)]\s)/.test(l))) {
+              for (const line of lines) {
+                if (req.signal.aborted) break;
+                const trimmedLine = line.trim();
+                if (!trimmedLine) continue;
+                const translatedLine = await translateBlock(trimmedLine);
+                if (translatedLine) {
+                  enqueueChunk(controller, `${translatedLine}\n`);
+                }
+              }
+              enqueueChunk(controller, '\n');
               continue;
             }
 

@@ -1,11 +1,100 @@
 /**
- * Pre-process academic raw text extracted from PDF:
- * removes line-wrap hyphens, fixes ligatures, normalizes headings and whitespace.
+ * Check whether a text block is a GFM Markdown table.
+ */
+export function isMarkdownTableBlock(block: string): boolean {
+  const lines = block
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length < 2) return false;
+  return lines[0].startsWith('|') && /^\|[\s:|-]+\|$/.test(lines[1]);
+}
+
+/**
+ * Determine if a table cell should be kept verbatim (empty, numbers, dates, emails, URLs, or no English letters).
+ */
+export function isNonTranslatableCell(cell: string): boolean {
+  const trimmed = cell.trim();
+  if (!trimmed) return true;
+  // Pure numbers, dates, codes, punctuation
+  if (/^[\d\s/\-.:,()%+#]+$/.test(trimmed)) return true;
+  // Email addresses or URLs
+  if (/^[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}$/.test(trimmed)) return true;
+  if (/^https?:\/\/\S+$/i.test(trimmed)) return true;
+  // Already contains no English words of length >= 2
+  if (!/[a-zA-Z]{2,}/.test(trimmed)) return true;
+  return false;
+}
+
+/**
+ * Translate a Markdown table block while strictly preserving rows, columns, and non-translatable cells.
+ * Deduplicates repeated cell text and translates with bounded concurrency.
+ */
+export async function translateMarkdownTableBlock(
+  block: string,
+  translateFn: (text: string) => Promise<string>,
+  concurrency: number = 5
+): Promise<string> {
+  const lines = block
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  const parsedRows = lines.map((line, idx) => {
+    if (idx === 1 && /^\|[\s:|-]+\|$/.test(line)) {
+      return { isSeparator: true as const, raw: line, cells: [] as string[] };
+    }
+    const inner = line.replace(/^\|/, '').replace(/\|$/, '');
+    // Split on unescaped pipes
+    const cells = inner.split(/(?<!\\)\|/).map((c) => c.trim());
+    return { isSeparator: false as const, raw: line, cells };
+  });
+
+  // Collect unique translatable cell texts
+  const uniqueTexts = new Set<string>();
+  for (const row of parsedRows) {
+    if (row.isSeparator) continue;
+    for (const cell of row.cells) {
+      if (!isNonTranslatableCell(cell)) {
+        uniqueTexts.add(cell);
+      }
+    }
+  }
+
+  const translationMap = new Map<string, string>();
+  const queue = Array.from(uniqueTexts);
+
+  // Bounded concurrency worker pool
+  const workers = Array.from({ length: Math.min(concurrency, queue.length) }, async () => {
+    while (queue.length > 0) {
+      const next = queue.shift();
+      if (!next) break;
+      const translated = await translateFn(next);
+      translationMap.set(next, (translated || next).replace(/\|/g, '\\|').replace(/\r?\n/g, ' ').trim());
+    }
+  });
+
+  await Promise.all(workers);
+
+  return parsedRows
+    .map((row) => {
+      if (row.isSeparator) return row.raw;
+      const translatedCells = row.cells.map((cell) => {
+        if (isNonTranslatableCell(cell)) return cell;
+        return translationMap.get(cell) ?? cell;
+      });
+      return `| ${translatedCells.join(' | ')} |`;
+    })
+    .join('\n');
+}
+
+/**
+ * Pre-process raw text extracted from PDF while preserving Markdown tables and list lines.
  */
 export function preprocessAcademicText(rawText: string): string {
   if (!rawText) return '';
 
-  return rawText
+  const baseCleaned = rawText
     // Fix hyphenated line-break words: "trans-\n duction" -> "transduction"
     .replace(/([a-zA-Z]+)-\s*\n\s*([a-zA-Z]+)/g, '$1$2')
     // Fix common PDF ligatures
@@ -21,9 +110,26 @@ export function preprocessAcademicText(rawText: string): string {
       /^(Abstract|Introduction|Related Work|Background|Methodology|Experiments|Results|Conclusion)\s*\n/gim,
       '$1\n\n'
     )
-    // Join wrapped single-line breaks inside sentences
-    .replace(/([^\n.:\!\?])\n([a-z0-9(\[\$])/gi, '$1 $2')
     .trim();
+
+  // Process block-by-block so Markdown tables and bullet lists are NEVER smashed together
+  const blocks = baseCleaned.split(/\n\s*\n/);
+  const processedBlocks = blocks.map((block) => {
+    if (isMarkdownTableBlock(block)) {
+      return block.trim();
+    }
+
+    const lines = block.split('\n');
+    const isListLike = lines.some((l) => /^\s*([-*•]|\d+[.)]\s)/.test(l));
+    if (isListLike) {
+      return block.trim();
+    }
+
+    // For normal prose paragraphs, join wrapped single-line breaks inside sentences
+    return block.replace(/([^\n.:\!\?])\n([a-z0-9(\[\$])/gi, '$1 $2').trim();
+  });
+
+  return processedBlocks.filter(Boolean).join('\n\n').trim();
 }
 
 /**
@@ -85,9 +191,9 @@ export function formatSectionHeading(rawHeading: string): string | null {
     return '3. 研究方法論 (Methodology)';
   if (/^4(\.|\s)+training/i.test(h) || /^training$/i.test(h))
     return '4. 模型訓練與超參數配置 (Training)';
-  if (/^4(\.|\s)+experiment/i.test(h) || /^experiment/i.test(h))
+  if (/^4(\.|\s)+experiment/i.test(h) || /^experiment$/i.test(h))
     return '4. 實驗設計與評估 (Experiments)';
-  if (/^5(\.|\s)+result/i.test(h) || /^result/i.test(h))
+  if (/^5(\.|\s)+result/i.test(h) || /^result$/i.test(h))
     return '5. 實驗結果分析與對比 (Results)';
   if (/^6(\.|\s)+conclusion/i.test(h) || /^conclusion$/i.test(h))
     return '6. 結論與未來方向 (Conclusion)';

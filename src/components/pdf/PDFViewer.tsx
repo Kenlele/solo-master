@@ -20,23 +20,21 @@ import { PDFPage } from './PDFPage';
 import { DropZone } from './DropZone';
 
 export function PDFViewer() {
-  const {
-    file,
-    currentPage,
-    totalPages,
-    scale,
-    rotation,
-    setCurrentPage,
-    setScale,
-    setRotation,
-    activeDrawingTool,
-    setActiveDrawingTool,
-    activeStrokeColor,
-    setActiveStrokeColor,
-    activeStrokeSize,
-    setActiveStrokeSize,
-    undoStroke,
-  } = useReaderStore();
+  const file = useReaderStore((s) => s.file);
+  const currentPage = useReaderStore((s) => s.currentPage);
+  const totalPages = useReaderStore((s) => s.totalPages);
+  const scale = useReaderStore((s) => s.scale);
+  const rotation = useReaderStore((s) => s.rotation);
+  const setCurrentPage = useReaderStore((s) => s.setCurrentPage);
+  const setScale = useReaderStore((s) => s.setScale);
+  const setRotation = useReaderStore((s) => s.setRotation);
+  const activeDrawingTool = useReaderStore((s) => s.activeDrawingTool);
+  const setActiveDrawingTool = useReaderStore((s) => s.setActiveDrawingTool);
+  const activeStrokeColor = useReaderStore((s) => s.activeStrokeColor);
+  const setActiveStrokeColor = useReaderStore((s) => s.setActiveStrokeColor);
+  const activeStrokeSize = useReaderStore((s) => s.activeStrokeSize);
+  const setActiveStrokeSize = useReaderStore((s) => s.setActiveStrokeSize);
+  const undoStroke = useReaderStore((s) => s.undoStroke);
 
   const {
     loadPdf,
@@ -156,9 +154,7 @@ export function PDFViewer() {
             rotation={rotation}
             renderPage={renderPage}
             extractPageText={extractPageText}
-            onVisible={(visiblePage) => {
-              setCurrentPage(visiblePage);
-            }}
+            onVisible={setCurrentPage}
           />
         ))}
       </div>

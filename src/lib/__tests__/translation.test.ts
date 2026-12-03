@@ -1,8 +1,11 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   preprocessAcademicText,
   refineAcademicTerminology,
   formatSectionHeading,
+  isMarkdownTableBlock,
+  isNonTranslatableCell,
+  translateMarkdownTableBlock,
 } from '@/lib/translation';
 
 describe('translation helpers', () => {
@@ -42,6 +45,38 @@ describe('translation helpers', () => {
     it('rejects long sentences as headings', () => {
       const longSentence = 'Introduction to a very long paragraph that is definitely not a short section heading title.';
       expect(formatSectionHeading(longSentence)).toBeNull();
+    });
+  });
+
+  describe('Markdown table translation preservation', () => {
+    it('detects Markdown tables and preserves them in preprocessAcademicText', () => {
+      const table = '| Date | Case Record |\n| --- | --- |\n| 2024/8/29 | No need for statement. |';
+      expect(isMarkdownTableBlock(table)).toBe(true);
+      expect(preprocessAcademicText(table)).toBe(table);
+    });
+
+    it('skips non-translatable cells and deduplicates repeated cell translations', async () => {
+      expect(isNonTranslatableCell('2026/8/12')).toBe(true);
+      expect(isNonTranslatableCell('qa@gff.co.th')).toBe(true);
+      expect(isNonTranslatableCell('19')).toBe(true);
+      expect(isNonTranslatableCell('TPJ container need it')).toBe(false);
+
+      const table = [
+        '| Document | Notice | Date |',
+        '| --- | --- | --- |',
+        '| Health Certificate | TPJ container need it | 2026/8/12 |',
+        '| EUCC | TPJ container need it | qa@gff.co.th |',
+      ].join('\n');
+
+      const mockTranslate = vi.fn(async (text: string) => `ZH(${text})`);
+      const result = await translateMarkdownTableBlock(table, mockTranslate);
+
+      // 6 unique translatable cells ('TPJ container need it' appears twice but is only translated once)
+      expect(mockTranslate).toHaveBeenCalledTimes(6);
+      expect(result).toContain('| ZH(Document) | ZH(Notice) | ZH(Date) |');
+      expect(result).toContain('| --- | --- | --- |');
+      expect(result).toContain('| ZH(Health Certificate) | ZH(TPJ container need it) | 2026/8/12 |');
+      expect(result).toContain('| ZH(EUCC) | ZH(TPJ container need it) | qa@gff.co.th |');
     });
   });
 });

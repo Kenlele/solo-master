@@ -36,16 +36,14 @@ export function PDFPage({
   const isDrawingRef = useRef(false);
   const currentStrokeRef = useRef<DrawPoint[]>([]);
 
-  const {
-    currentPage,
-    file,
-    activeDrawingTool,
-    activeStrokeColor,
-    activeStrokeSize,
-    annotations,
-    addStroke,
-    removeStroke,
-  } = useReaderStore();
+  const currentPage = useReaderStore((s) => s.currentPage);
+  const file = useReaderStore((s) => s.file);
+  const activeDrawingTool = useReaderStore((s) => s.activeDrawingTool);
+  const activeStrokeColor = useReaderStore((s) => s.activeStrokeColor);
+  const activeStrokeSize = useReaderStore((s) => s.activeStrokeSize);
+  const annotations = useReaderStore((s) => s.annotations);
+  const addStroke = useReaderStore((s) => s.addStroke);
+  const removeStroke = useReaderStore((s) => s.removeStroke);
 
   const isCurrent = currentPage === pageNumber;
   const isDrawingMode = activeDrawingTool === 'highlighter' || activeDrawingTool === 'pen';

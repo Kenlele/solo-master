@@ -93,3 +93,34 @@ body {
   font-family: var(--font-mono), monospace;
   font-size: 0.85em;
 }
+
+.prose table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 0.75em;
+  margin-bottom: 1em;
+  font-size: 0.8rem;
+  line-height: 1.5;
+  display: block;
+  overflow-x: auto;
+}
+
+.prose thead th {
+  background-color: #f4f4f5;
+  font-weight: 600;
+  color: #18181b;
+  text-align: left;
+  border: 1px solid #d4d4d8;
+  padding: 0.45rem 0.65rem;
+  white-space: nowrap;
+}
+
+.prose tbody td {
+  border: 1px solid #e4e4e7;
+  padding: 0.4rem 0.65rem;
+  vertical-align: top;
+}
+
+.prose tbody tr:nth-child(even) {
+  background-color: #fafafa;
+}

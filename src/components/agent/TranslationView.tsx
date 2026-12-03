@@ -306,8 +306,8 @@ export function TranslationView() {
       )}
 
       {/* 4. Reader Body */}
-      <div className="flex-1 overflow-y-auto p-6 md:p-10 custom-scrollbar">
-        <div className="max-w-2xl mx-auto">
+      <div className="flex-1 overflow-y-auto p-6 md:p-8 custom-scrollbar">
+        <div className="max-w-3xl mx-auto">
           {!isCustomActive && !file ? (
             <div className="h-full min-h-[420px] flex flex-col items-center justify-center text-center text-zinc-400 text-xs py-24">
               <Sparkles className="w-6 h-6 mb-2 text-zinc-300" />
@@ -342,7 +342,10 @@ export function TranslationView() {
             </div>
           ) : hasContent ? (
             <div className="prose prose-zinc max-w-none text-zinc-800 text-sm leading-relaxed select-text space-y-4">
-              <ReactMarkdown remarkPlugins={[remarkGfm, remarkMath]} rehypePlugins={[rehypeKatex]}>
+              <ReactMarkdown
+                remarkPlugins={[remarkGfm, [remarkMath, { singleDollarTextMath: true }]]}
+                rehypePlugins={[[rehypeKatex, { strict: 'ignore', throwOnError: false, errorColor: 'inherit' }]]}
+              >
                 {activeMarkdown}
               </ReactMarkdown>
 
