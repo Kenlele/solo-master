@@ -7,7 +7,8 @@ export const MAX_PDF_SIZE_BYTES = 100 * 1024 * 1024; // 100 MB
  * Strips directory components, collapses consecutive dots, and allows only safe characters.
  */
 export function sanitizeFileId(rawId: string): string {
-  const base = path.basename(rawId.trim());
+  const normalized = rawId.trim().replace(/\\/g, '/');
+  const base = path.posix.basename(normalized);
   const cleaned = base
     .replace(/[^a-zA-Z0-9_\-.]/g, '_')
     .replace(/\.{2,}/g, '_')
